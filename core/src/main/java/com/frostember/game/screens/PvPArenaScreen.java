@@ -1,0 +1,551 @@
+package com.frostember.game.screens;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.ScreenAdapter;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.scenes.scene2d.InputEvent;
+import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.ui.*;
+import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
+import com.badlogic.gdx.utils.viewport.ExtendViewport;
+import com.frostember.game.FrostEmberGame;
+import com.frostember.game.assets.ProceduralAudio;
+import com.frostember.game.data.RaceSkillDef;
+import com.frostember.game.entities.CombatFxHelper;
+import com.frostember.game.entities.HeroController;
+import com.frostember.game.net.MultiplayerClient;
+import com.frostember.game.ui.UiHelper;
+import com.frostember.game.ui.VirtualControlsHud;
+import com.frostember.shared.model.*;
+import com.frostember.shared.net.ArenaServer;
+import com.frostember.shared.net.Protocol;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Online Multiplayer Lobby + Live PvP Arena:
+ * - Connects to dedicated ArenaServer (or hosts local/LAN ArenaServer on-device)
+ * - Random seeded arena map per match
+ * - Spawns random non-gun Melee / Fire-Melee / Ice-Magic / Shield drops every 30s
+ * - Real-time PvP sync, kill feed, scoreboard, and Blue Gem rewards
+ */
+public class PvPArenaScreen extends ScreenAdapter {
+    private static final float TILE = Protocol.TILE_SIZE;
+
+    private static final Color COL_ARENA_WALL = new Color(0x334155FF);
+    private static final Color COL_ARENA_FLOOR = new Color(0x1E293BFF);
+
+    private final FrostEmberGame game;
+    private final MultiplayerClient client = new MultiplayerClient();
+    private final HeroController hero;
+    private final CombatFxHelper fx;
+    private final OrthographicCamera worldCam;
+    private final ExtendViewport worldViewport;
+
+    private Stage lobbyStage;
+    private VirtualControlsHud hud;
+    private Label lblLobbyStatus;
+    private TextField tfHost, tfPort, tfName;
+    private boolean inArena = false;
+
+    private ArenaMapLayout arenaMap;
+    private float animTime = 0f;
+    private float stateSendAccum = 0f;
+    private float pingAccum = 0f;
+    private MultiplayerClient.RemoteDrop nearDrop = null;
+
+    // Local temporary PvP weapon override when picking up 30s arena drops
+    private WeaponArchetype arenaWeaponOverride = null;
+    private Rarity arenaWeaponRarity = Rarity.UNCOMMON;
+    private String arenaWeaponTitle = null;
+
+    public PvPArenaScreen(FrostEmberGame game) {
+        this.game = game;
+        this.hero = new HeroController(game.save);
+        this.fx = new CombatFxHelper(game);
+        this.worldCam = new OrthographicCamera();
+        this.worldViewport = new ExtendViewport(980f / game.save.cameraZoom, 580f / game.save.cameraZoom, worldCam);
+
+        buildLobbyUi();
+        buildArenaHud();
+    }
+
+    private void buildLobbyUi() {
+        lobbyStage = new Stage(new ExtendViewport(1280f, 720f));
+        Skin skin = game.ui.skin;
+
+        Table root = new Table();
+        root.setFillParent(true);
+        root.pad(28f);
+
+        Table card = new Table();
+        card.setBackground(skin.getDrawable("panel-frost"));
+        card.pad(24f);
+
+        card.add(UiHelper.label(skin, "MULTIPLAYER PVP ARENA", "large", 0xF97316FF)).colspan(2).padBottom(6f).row();
+        card.add(UiHelper.label(
+            skin,
+            "Random Map  |  30s Random Weapon Drops  |  6 Races & Ice/Fire Melee Combat",
+            "small", 0x38BDF8FF
+        )).colspan(2).padBottom(18f).row();
+
+        tfName = new TextField(game.save.playerName, skin);
+        tfHost = new TextField(game.save.serverHost, skin);
+        tfPort = new TextField(String.valueOf(game.save.serverPort), skin);
+
+        card.add(UiHelper.label(skin, "Hero Name:", "default", 0xE2E8F0FF)).left().padRight(12f).padBottom(10f);
+        card.add(tfName).growX().height(42f).padBottom(10f).row();
+
+        card.add(UiHelper.label(skin, "Server IP / Host:", "default", 0xE2E8F0FF)).left().padRight(12f).padBottom(10f);
+        card.add(tfHost).growX().height(42f).padBottom(10f).row();
+
+        card.add(UiHelper.label(skin, "Server Port:", "default", 0xE2E8F0FF)).left().padRight(12f).padBottom(12f);
+        card.add(tfPort).growX().height(42f).padBottom(12f).row();
+
+        String ipHint = game.bridge != null ? game.bridge.getLocalIpHint() : "127.0.0.1";
+        lblLobbyStatus = UiHelper.label(
+            skin,
+            "Device IP hint: " + ipHint + "  |  Race: " + game.save.selectedRace.displayName,
+            "small", 0x94A3B8FF
+        );
+        lblLobbyStatus.setWrap(true);
+        card.add(lblLobbyStatus).colspan(2).growX().padBottom(16f).row();
+
+        TextButton btnJoin = UiHelper.coloredBtn(skin, "JOIN ONLINE SERVER", 0x38BDF8FF);
+        btnJoin.addListener(new ClickListener() {
+            @Override public void clicked(InputEvent e, float x, float y) {
+                applyInputsToSave();
+                client.connect(game.save.serverHost, game.save.serverPort, game.save);
+            }
+        });
+
+        TextButton btnHost = UiHelper.coloredBtn(skin, "HOST LOCAL/LAN SERVER & JOIN", 0xF97316FF);
+        btnHost.addListener(new ClickListener() {
+            @Override public void clicked(InputEvent e, float x, float y) {
+                applyInputsToSave();
+                if (game.localHostedServer == null || !game.localHostedServer.isRunning()) {
+                    game.localHostedServer = new ArenaServer(game.save.serverPort, true);
+                    game.localHostedServer.startInBackground();
+                }
+                client.connect("127.0.0.1", game.save.serverPort, game.save);
+            }
+        });
+
+        TextButton btnBack = UiHelper.smallBtn(skin, "BACK TO MENU", 0x94A3B8FF);
+        btnBack.addListener(new ClickListener() {
+            @Override public void clicked(InputEvent e, float x, float y) {
+                client.disconnect();
+                game.setScreen(new MainMenuScreen(game));
+                dispose();
+            }
+        });
+
+        Table rowBtns = new Table();
+        rowBtns.add(btnJoin).growX().height(64f).padRight(12f);
+        rowBtns.add(btnHost).growX().height(64f);
+        card.add(rowBtns).colspan(2).growX().padBottom(12f).row();
+        card.add(btnBack).colspan(2).width(220f).height(44f);
+
+        root.add(card).width(780f);
+        lobbyStage.addActor(root);
+    }
+
+    private void applyInputsToSave() {
+        String nm = tfName.getText().trim();
+        if (!nm.isEmpty()) game.save.playerName = nm;
+        String h = tfHost.getText().trim();
+        if (!h.isEmpty()) game.save.serverHost = h;
+        try { game.save.serverPort = Integer.parseInt(tfPort.getText().trim()); } catch (Exception ignored) {}
+        game.saveProgress();
+    }
+
+    private void buildArenaHud() {
+        hud = new VirtualControlsHud(game, new VirtualControlsHud.ActionCallback() {
+            @Override public void onSkillPressed(int slot) {
+                if (!inArena || !hero.canCastSkill(slot, game.save)) return;
+                RaceSkillDef.SkillInfo info = hero.consumeSkillCast(slot, game.save);
+                if (game.save.selectedRace == RaceType.ANGEL && slot == 1) {
+                    hero.healWithOverhealShield(hero.maxHp * 0.2f);
+                }
+                if ((game.save.selectedRace == RaceType.SHARK && slot == 1)
+                    || (game.save.selectedRace == RaceType.VAMPIRE && slot == 0)
+                    || (game.save.selectedRace == RaceType.RABBIT && slot == 0)) {
+                    hero.dashDirX = (float) Math.cos(hero.aimAngle);
+                    hero.dashDirY = (float) Math.sin(hero.aimAngle);
+                    hero.dashTimer = 0.16f;
+                    hero.invulnTimer = 0.22f;
+                }
+                client.sendAttack(hero.aimAngle, slot + 1, info.element, info.radiusOrRange, 28f * info.damageMult);
+            }
+
+            @Override public void onDashPressed() {
+                if (inArena && hero.tryDash(hud.moveX, hud.moveY, game.save)) {
+                    game.audio.play(ProceduralAudio.Sfx.DASH);
+                }
+            }
+
+            @Override public void onInteractPressed() {
+                if (inArena && nearDrop != null) {
+                    client.sendPickup(nearDrop.dropId);
+                    if (nearDrop.item.slot == GearSlot.WEAPON) {
+                        arenaWeaponOverride = nearDrop.item.archetype;
+                        arenaWeaponRarity = nearDrop.item.rarity;
+                        arenaWeaponTitle = nearDrop.item.name;
+                    }
+                    game.audio.play(ProceduralAudio.Sfx.LEVEL_UP);
+                    fx.addFloatingText("EQUIPPED: " + nearDrop.item.name, hero.x, hero.y + 34f, nearDrop.item.rarity.colorRgba, 1.2f);
+                }
+            }
+
+            @Override public void onOpenBag() {}
+            @Override public void onOpenSkills() {}
+
+            @Override public void onPauseOrMenu() {
+                client.disconnect();
+                inArena = false;
+                Gdx.input.setInputProcessor(lobbyStage);
+            }
+        });
+    }
+
+    @Override
+    public void show() {
+        Gdx.input.setInputProcessor(inArena ? hud.stage : lobbyStage);
+    }
+
+    @Override
+    public void render(float dt) {
+        animTime += dt;
+
+        if (!inArena) {
+            if (client.localPlayerId > 0 && client.mapReloadQueue.poll() != null) {
+                enterArenaWithMap();
+            } else {
+                lblLobbyStatus.setText(
+                    "Status: " + client.statusText
+                    + "   |   Device IP: " + (game.bridge != null ? game.bridge.getLocalIpHint() : "127.0.0.1")
+                );
+            }
+            Gdx.gl.glClearColor(0.05f, 0.08f, 0.14f, 1f);
+            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+            lobbyStage.act(dt);
+            lobbyStage.draw();
+            return;
+        }
+
+        // Check if match rotated to a new random map seed
+        if (client.mapReloadQueue.poll() != null) {
+            enterArenaWithMap();
+        }
+        String endMsg = client.matchEndQueue.poll();
+        if (endMsg != null) {
+            String[] p = endMsg.split("\\|");
+            String winner = p.length > 0 ? p[0] : "Champion";
+            int reward = p.length > 1 ? Integer.parseInt(p[1]) : 40;
+            game.save.blueGems += reward;
+            if (winner.equals(game.save.playerName)) game.save.pvpWins++;
+            game.saveProgress();
+            fx.addFloatingText("WINNER: " + winner + " (+" + reward + " GEMS!)", hero.x, hero.y + 44f, 0xFACC15FF, 1.45f);
+            game.audio.play(ProceduralAudio.Sfx.LEVEL_UP);
+        }
+
+        tickArena(dt);
+
+        Gdx.gl.glClearColor(0.06f, 0.08f, 0.13f, 1f);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        renderArenaWorld();
+        hud.render();
+        renderArenaOverlays();
+    }
+
+    private void enterArenaWithMap() {
+        inArena = true;
+        arenaMap = new ArenaMapLayout(client.mapSeed);
+        arenaWeaponOverride = null;
+        arenaWeaponTitle = null;
+        hero.x = arenaMap.size * 0.5f * TILE;
+        hero.y = arenaMap.size * 0.5f * TILE;
+        Gdx.input.setInputProcessor(hud.stage);
+    }
+
+    private void tickArena(float dt) {
+        hud.update(dt, hero, game.save);
+        hero.updateTimers(dt);
+
+        // Sync local HP/Mana & position from authoritative server snapshot
+        MultiplayerClient.RemotePlayer me = client.players.get(client.localPlayerId);
+        if (me != null) {
+            hero.hp = me.hp;
+            hero.maxHp = Math.max(1f, me.maxHp);
+            hero.mana = me.mana;
+            hero.maxMana = Math.max(1f, me.maxMana);
+            if (me.hp > 0f && Math.hypot(me.x - hero.x, me.y - hero.y) > 170f) {
+                hero.x = me.x;
+                hero.y = me.y;
+            }
+        }
+
+        boolean alive = me == null || me.hp > 0f;
+        if (alive) {
+            float spd = hero.dashTimer > 0f ? hero.getEffectiveMoveSpeed() * 2.85f : hero.getEffectiveMoveSpeed();
+            float vx = hero.dashTimer > 0f ? hero.dashDirX * spd : hud.moveX * spd;
+            float vy = hero.dashTimer > 0f ? hero.dashDirY * spd : hud.moveY * spd;
+            float nx = hero.x + vx * dt;
+            float ny = hero.y + vy * dt;
+            if (!arenaMap.isSolidWorld(nx, hero.y)) hero.x = nx;
+            if (!arenaMap.isSolidWorld(hero.x, ny)) hero.y = ny;
+
+            // Aim
+            if (hud.aimDragging) {
+                hero.aimAngle = hud.manualAimAngle;
+            } else if (game.save.autoAimAssist) {
+                MultiplayerClient.RemotePlayer nearest = null;
+                float best = 360f;
+                for (MultiplayerClient.RemotePlayer rp : client.players.values()) {
+                    if (rp.id == client.localPlayerId || rp.hp <= 0f) continue;
+                    float d = (float) Math.hypot(rp.x - hero.x, rp.y - hero.y);
+                    if (d < best) { best = d; nearest = rp; }
+                }
+                if (nearest != null) {
+                    hero.aimAngle = (float) Math.atan2(nearest.y - hero.y, nearest.x - hero.x);
+                } else if (Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f) {
+                    hero.aimAngle = (float) Math.atan2(hud.moveY, hud.moveX);
+                }
+            } else if (Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f) {
+                hero.aimAngle = (float) Math.atan2(hud.moveY, hud.moveX);
+            }
+
+            if (hud.attackHeld && hero.basicAtkCooldown <= 0f) {
+                WeaponArchetype wpn = getActiveArenaWeapon();
+                hero.basicAtkCooldown = Math.max(0.22f, 0.50f / (hero.getEffectiveAttackSpeed() * wpn.baseAttackSpeed));
+                float baseDmg = (wpn.isRangedIce() ? hero.stats.magic : hero.getEffectiveAttack()) * 0.45f * wpn.damageCoefficient;
+                client.sendAttack(hero.aimAngle, 0, wpn.defaultElement, wpn.baseRange, baseDmg);
+            }
+        }
+
+        // Check nearby 30s weapon drops
+        nearDrop = null;
+        for (MultiplayerClient.RemoteDrop d : client.drops.values()) {
+            if (Math.hypot(d.x - hero.x, d.y - hero.y) < 72f) {
+                nearDrop = d;
+                break;
+            }
+        }
+        hud.setInteractPrompt(nearDrop != null ? "PICK UP " + nearDrop.item.name.toUpperCase() : null);
+
+        // Drain server VFX & Hit events
+        MultiplayerClient.FxEvent fxe;
+        while ((fxe = client.fxEvents.poll()) != null) {
+            fx.spawnAttackVisual(fxe.x, fxe.y, fxe.angle, fxe.element, fxe.radius);
+        }
+        MultiplayerClient.HitEvent he;
+        while ((he = client.hitEvents.poll()) != null) {
+            MultiplayerClient.RemotePlayer tgt = client.players.get(he.targetId);
+            if (tgt != null) {
+                tgt.hitFlashTimer = 0.14f;
+                int col = he.crit ? 0xFACC15FF : (he.chill ? 0x5CE1FFFF : (he.burn ? 0xFF7030FF : 0xFFFFFFCC));
+                fx.addFloatingText(
+                    Math.round(he.damage) + (he.crit ? "!" : ""),
+                    tgt.x, tgt.y + 26f, col, he.crit ? 1.25f : 1.0f
+                );
+                if (he.targetId == client.localPlayerId) {
+                    game.triggerHaptic(18);
+                    fx.addShake(3.5f, 0.12f);
+                }
+            }
+        }
+
+        for (MultiplayerClient.RemotePlayer rp : client.players.values()) {
+            if (rp.hitFlashTimer > 0f) rp.hitFlashTimer -= dt;
+        }
+
+        // Update decorative projectiles
+        java.util.Iterator<com.frostember.game.entities.GameEntities.ProjectileEntity> pit = fx.projectiles.iterator();
+        while (pit.hasNext()) {
+            com.frostember.game.entities.GameEntities.ProjectileEntity p = pit.next();
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.life -= dt;
+            if (arenaMap.isSolidWorld(p.x, p.y) || p.life <= 0f) pit.remove();
+        }
+        fx.updateVfx(dt);
+
+        // Send state updates at 20Hz
+        stateSendAccum += dt;
+        if (stateSendAccum >= 0.05f) {
+            stateSendAccum = 0f;
+            client.sendState(
+                hero.x, hero.y, hero.aimAngle, hud.moveX, hud.moveY,
+                hero.blocking, hero.dashTimer > 0f, hero.stats.canFly, getActiveArenaWeapon()
+            );
+        }
+        pingAccum += dt;
+        if (pingAccum >= 2.0f) {
+            pingAccum = 0f;
+            client.sendPing();
+        }
+
+        String wpnLabel = arenaWeaponTitle != null ? arenaWeaponTitle : getActiveArenaWeapon().title;
+        hud.setStageInfo(
+            String.format("PVP ARENA | Next Weapon Drop: %.0fs | Wpn: %s | Ping: %dms",
+                client.dropCountdown, wpnLabel, client.pingMs)
+        );
+
+        worldCam.position.set(hero.x, hero.y, 0f);
+        worldCam.update();
+    }
+
+    private WeaponArchetype getActiveArenaWeapon() {
+        return arenaWeaponOverride != null ? arenaWeaponOverride : hero.getActiveWeapon(game.save);
+    }
+
+    private void renderArenaWorld() {
+        SpriteBatch batch = game.batch;
+        batch.setProjectionMatrix(worldCam.combined);
+        batch.begin();
+
+        for (int ty = 0; ty < arenaMap.size; ty++) {
+            for (int tx = 0; tx < arenaMap.size; tx++) {
+                int t = arenaMap.tiles[ty][tx];
+                float wx = tx * TILE, wy = ty * TILE;
+                if (t == ArenaMapLayout.TILE_WALL) {
+                    batch.setColor(COL_ARENA_WALL);
+                    batch.draw(game.sprites.tileWall, wx, wy, TILE, TILE);
+                } else {
+                    batch.setColor(COL_ARENA_FLOOR);
+                    batch.draw(game.sprites.tileFloor, wx, wy, TILE, TILE);
+                    batch.setColor(Color.WHITE);
+                    if (t == ArenaMapLayout.TILE_PILLAR) batch.draw(game.sprites.tilePillar, wx, wy, TILE, TILE);
+                    else if (t == ArenaMapLayout.TILE_ICE_PATCH) batch.draw(game.sprites.tileIce, wx, wy, TILE, TILE);
+                    else if (t == ArenaMapLayout.TILE_LAVA_CRACK) batch.draw(game.sprites.tileLava, wx, wy, TILE, TILE);
+                    else if (t == ArenaMapLayout.TILE_SPEED_RUNE) batch.draw(game.sprites.tileSpeed, wx, wy, TILE, TILE);
+                    else if (t == ArenaMapLayout.TILE_HEAL_PAD) batch.draw(game.sprites.tileHeal, wx, wy, TILE, TILE);
+                }
+            }
+        }
+
+        // Next drop landing beacon when <= 8s left
+        if (client.dropCountdown <= 8f) {
+            batch.setColor(0.98f, 0.80f, 0.15f, 0.35f + 0.25f * (float) Math.sin(animTime * 8f));
+            batch.draw(game.sprites.circleGlow, client.nextDropX - 42f, client.nextDropY - 42f, 84f, 84f);
+        }
+
+        // Active 30s weapon/shield drops
+        for (MultiplayerClient.RemoteDrop d : client.drops.values()) {
+            float bob = (float) Math.sin(animTime * 5f + d.dropId) * 5f;
+            Color rc = new Color(d.item.rarity.colorRgba);
+            rc.a = 0.55f;
+            batch.setColor(rc);
+            batch.draw(game.sprites.circleGlow, d.x - 32f, d.y - 32f, 64f, 64f);
+            batch.setColor(Color.WHITE);
+            batch.draw(game.sprites.weaponIcons.get(d.item.archetype), d.x - 18f, d.y - 18f + bob, 36f, 36f);
+            game.ui.fontSmall.setColor(new Color(d.item.rarity.colorRgba));
+            game.ui.fontSmall.draw(batch, d.item.rarity.label + " " + d.item.name, d.x - 64f, d.y + 38f);
+        }
+
+        // Draw all combatants
+        for (MultiplayerClient.RemotePlayer rp : client.players.values()) {
+            if (rp.hp <= 0f) continue;
+            boolean isSelf = rp.id == client.localPlayerId;
+            float rx = isSelf ? hero.x : rp.x;
+            float ry = isSelf ? hero.y : rp.y;
+            float aim = isSelf ? hero.aimAngle : rp.aimAngle;
+            boolean blk = isSelf ? hero.blocking : rp.blocking;
+            boolean dash = isSelf ? hero.dashTimer > 0f : rp.dashing;
+            boolean fly = isSelf ? hero.stats.canFly : rp.flying;
+            WeaponArchetype wpn = isSelf ? getActiveArenaWeapon() : rp.weaponArch;
+
+            CombatFxHelper.drawHeroSprite(
+                batch, game, rx, ry, aim, rp.race, wpn, blk, dash, fly, rp.hitFlashTimer, animTime
+            );
+
+            // Overhead Name & HP
+            game.ui.fontSmall.setColor(isSelf ? new Color(0x4ADE80FF) : Color.WHITE);
+            game.ui.fontSmall.draw(batch, rp.name + " [" + rp.kills + "]", rx - 38f, ry + 48f);
+            batch.setColor(0.1f, 0.1f, 0.15f, 0.85f);
+            batch.draw(game.sprites.whitePixel, rx - 24f, ry + 26f, 48f, 5f);
+            batch.setColor(isSelf ? new Color(0x4ADE80FF) : new Color(0xFB7185FF));
+            batch.draw(game.sprites.whitePixel, rx - 24f, ry + 26f, 48f * Math.max(0f, rp.hp / Math.max(1f, rp.maxHp)), 5f);
+        }
+
+        fx.renderWorldVfx(batch);
+        batch.end();
+    }
+
+    private void renderArenaOverlays() {
+        SpriteBatch batch = game.batch;
+        batch.setProjectionMatrix(hud.stage.getCamera().combined);
+        batch.begin();
+
+        float sw = hud.stage.getViewport().getWorldWidth();
+        float sh = hud.stage.getViewport().getWorldHeight();
+
+        // Top-right Scoreboard & Kill Feed
+        List<MultiplayerClient.RemotePlayer> sorted = new ArrayList<>(client.players.values());
+        sorted.sort(Comparator.comparingInt((MultiplayerClient.RemotePlayer p) -> p.kills).reversed());
+
+        float sbX = sw - 235f;
+        float sbY = sh - 80f;
+        batch.setColor(0.05f, 0.08f, 0.14f, 0.78f);
+        batch.draw(game.sprites.whitePixel, sbX - 8f, sbY - 125f, 228f, 136f);
+
+        game.ui.fontSmall.setColor(new Color(0xFACC15FF));
+        game.ui.fontSmall.draw(batch, "ARENA SCOREBOARD", sbX, sbY);
+        int row = 0;
+        for (MultiplayerClient.RemotePlayer rp : sorted) {
+            if (row >= 5) break;
+            game.ui.fontSmall.setColor(rp.id == client.localPlayerId ? new Color(0x4ADE80FF) : Color.WHITE);
+            game.ui.fontSmall.draw(batch, (row + 1) + ". " + rp.name + "  " + rp.kills + "K/" + rp.deaths + "D", sbX, sbY - 22f - row * 20f);
+            row++;
+        }
+
+        // Left-top Kill & Drop Feed
+        int fy = 0;
+        for (String msg : client.feedMessages) {
+            game.ui.fontSmall.setColor(new Color(0x38BDF8FF));
+            game.ui.fontSmall.draw(batch, msg, 24f, sh - 135f - fy * 20f);
+            fy++;
+        }
+
+        // Minimap showing arena, enemies, and glowing 30s drops
+        float mw = 112f;
+        float mx = sw - mw - 18f;
+        float my = sh - 332f;
+        batch.setColor(0.04f, 0.06f, 0.12f, 0.8f);
+        batch.draw(game.sprites.whitePixel, mx, my, mw, mw);
+        float scale = mw / (arenaMap.size * TILE);
+        for (MultiplayerClient.RemoteDrop d : client.drops.values()) {
+            batch.setColor(new Color(d.item.rarity.colorRgba));
+            batch.draw(game.sprites.whitePixel, mx + d.x * scale - 3f, my + d.y * scale - 3f, 7f, 7f);
+        }
+        for (MultiplayerClient.RemotePlayer rp : client.players.values()) {
+            if (rp.hp <= 0f) continue;
+            batch.setColor(rp.id == client.localPlayerId ? Color.CYAN : Color.RED);
+            float px = rp.id == client.localPlayerId ? hero.x : rp.x;
+            float py = rp.id == client.localPlayerId ? hero.y : rp.y;
+            batch.draw(game.sprites.whitePixel, mx + px * scale - 2f, my + py * scale - 2f, 5f, 5f);
+        }
+
+        batch.setColor(Color.WHITE);
+        batch.end();
+    }
+
+    @Override
+    public void resize(int w, int h) {
+        worldViewport.update(w, h);
+        lobbyStage.getViewport().update(w, h, true);
+        hud.resize(w, h);
+    }
+
+    @Override
+    public void dispose() {
+        client.disconnect();
+        lobbyStage.dispose();
+        hud.dispose();
+    }
+}

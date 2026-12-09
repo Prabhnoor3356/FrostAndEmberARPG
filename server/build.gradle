@@ -1,0 +1,15 @@
+apply plugin: 'java-library'
+apply plugin: 'application'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+application {
+    mainClass = 'com.frostember.server.ServerMain'
+}
+
+dependencies {
+    implementation project(':shared')
+}

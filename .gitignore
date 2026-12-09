@@ -1,0 +1,10 @@
+.gradle/
+build/
+build-termux/
+build-test/
+.termux-deps/
+local.properties
+*.iml
+.idea/
+android/libs/
+out/
