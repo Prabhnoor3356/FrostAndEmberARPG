@@ -320,8 +320,9 @@ public class TownHubScreen extends ScreenAdapter {
     }
 
     private void drawStation(float x, float y, com.badlogic.gdx.graphics.g2d.TextureRegion tex, String title, int colorRgba) {
-        game.batch.setColor(new Color(colorRgba));
-        game.batch.getColor().a = 0.25f;
+        Color c = new Color(colorRgba);
+        c.a = 0.28f;
+        game.batch.setColor(c);
         game.batch.draw(game.sprites.circleGlow, x - 44f, y - 44f, 88f, 88f);
         game.batch.setColor(Color.WHITE);
         game.batch.draw(tex, x - 24f, y - 24f, 48f, 48f);

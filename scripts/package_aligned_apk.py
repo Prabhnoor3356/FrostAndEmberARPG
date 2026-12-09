@@ -61,23 +61,41 @@ def generate_icon(out_path):
     write_png(out_path, size, size, rows)
 
 
-def align_and_build_apk(res_apk_path, dex_path, lib_dir, out_apk_path):
+def align_and_build_apk(res_apk_path, dex_path, lib_dir, out_apk_path, resource_jars=()):
     """
-    Repacks aapt2 resource APK + classes.dex + native .so libraries with strict alignment:
+    Repacks aapt2 resource APK + classes.dex + dependency classpath resources + native .so libraries:
     - resources.arsc: STORED, 4-byte aligned
     - lib/**/*.so: STORED, 16384-byte aligned
-    - everything else: DEFLATED
+    - non-.class resources from libGDX jars (e.g., lsans-15.fnt/png, GLSL shaders): DEFLATED
     """
     entries = []
+    seen_names = set()
     with zipfile.ZipFile(res_apk_path, "r") as zin:
         for info in zin.infolist():
             data = zin.read(info.filename)
             align = 4 if info.filename == "resources.arsc" else 0
             store = info.filename == "resources.arsc" or info.filename.endswith(".png")
             entries.append((info.filename, data, store, align))
+            seen_names.add(info.filename)
 
     with open(dex_path, "rb") as f:
         entries.append(("classes.dex", f.read(), False, 0))
+        seen_names.add("classes.dex")
+
+    for jar_path in resource_jars:
+        if not os.path.isfile(jar_path):
+            continue
+        with zipfile.ZipFile(jar_path, "r") as zjar:
+            for info in zjar.infolist():
+                fn = info.filename
+                if fn.endswith("/") or fn.endswith(".class") or fn.endswith(".gwt.xml"):
+                    continue
+                if fn.startswith("META-INF/"):
+                    continue
+                if fn in seen_names:
+                    continue
+                seen_names.add(fn)
+                entries.append((fn, zjar.read(fn), False, 0))
 
     if os.path.isdir(lib_dir):
         for root, _, files in sorted(os.walk(lib_dir)):
@@ -151,4 +169,4 @@ if __name__ == "__main__":
     if cmd == "icon":
         generate_icon(sys.argv[2])
     elif cmd == "pack":
-        align_and_build_apk(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
+        align_and_build_apk(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6:])

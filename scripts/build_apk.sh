@@ -6,7 +6,12 @@ DEPS="$ROOT/.termux-deps"
 BUILD="$ROOT/build-termux"
 ANDROID_JAR="$DEPS/android-34.jar"
 GDX_JAR="$DEPS/gdx-1.12.1.jar"
+GDX_JNIGEN_JAR="$DEPS/gdx-jnigen-loader-2.3.1.jar"
 GDX_ANDROID_JAR="$DEPS/gdx-backend-android-1.12.1.jar"
+
+if [ ! -f "$GDX_JNIGEN_JAR" ]; then
+  curl -fL -o "$GDX_JNIGEN_JAR" https://repo1.maven.org/maven2/com/badlogicgames/gdx/gdx-jnigen-loader/2.3.1/gdx-jnigen-loader-2.3.1.jar
+fi
 
 rm -rf "$BUILD"
 mkdir -p "$BUILD/gen" "$BUILD/classes" "$BUILD/res-compiled" "$BUILD/dex" "$BUILD/lib/arm64-v8a" "$BUILD/lib/armeabi-v7a" "$BUILD/server-classes" "$ROOT/out"
@@ -31,7 +36,7 @@ aapt2 link \
 echo "[3/7] Compiling shared + core + android Java sources..."
 find "$ROOT/shared/src/main/java" "$ROOT/core/src/main/java" "$ROOT/android/src/main/java" "$BUILD/gen" -name "*.java" > "$BUILD/sources.txt"
 javac -source 1.8 -target 1.8 -Xlint:-options \
-  -cp "$ANDROID_JAR:$GDX_JAR:$GDX_ANDROID_JAR" \
+  -cp "$ANDROID_JAR:$GDX_JAR:$GDX_JNIGEN_JAR:$GDX_ANDROID_JAR" \
   -d "$BUILD/classes" \
   @"$BUILD/sources.txt"
 
@@ -47,14 +52,18 @@ d8 --release --min-api 24 --lib "$ANDROID_JAR" \
   --output "$BUILD/dex" \
   $(find "$BUILD/classes" -name "*.class") \
   "$GDX_JAR" \
+  "$GDX_JNIGEN_JAR" \
   "$GDX_ANDROID_JAR"
 
-echo "[6/7] Packaging 16KB-aligned APK..."
+echo "[6/7] Packaging 16KB-aligned APK with classpath resources..."
 python3 "$ROOT/scripts/package_aligned_apk.py" pack \
   "$BUILD/resources.ap_" \
   "$BUILD/dex/classes.dex" \
   "$BUILD/lib" \
-  "$BUILD/unsigned.apk"
+  "$BUILD/unsigned.apk" \
+  "$GDX_JAR" \
+  "$GDX_JNIGEN_JAR" \
+  "$GDX_ANDROID_JAR"
 
 echo "[7/7] Signing APK with debug keystore via apksigner..."
 KEYSTORE="$DEPS/debug.keystore"
