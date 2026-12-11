@@ -9,13 +9,16 @@ import com.frostember.game.assets.ProceduralAudio;
 import com.frostember.game.data.RaceSkillDef;
 import com.frostember.shared.model.*;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 
 /**
- * Shared combat VFX, projectile, slash arc, particle, and hero skill execution engine
- * reused across TownHubScreen, DungeonScreen, and PvPArenaScreen.
+ * Shared v2.0 combat engine:
+ * - 3-hit Combo Chain + heavy Fire/Ice Finishers + hit-stop
+ * - Race Awakening Ultimate moves with 8-frame UHD VFX
+ * - 8-frame animated character/weapon/pet rendering via HdAssetRegistry
  */
 public class CombatFxHelper {
     public interface DamageTarget {
@@ -31,14 +34,33 @@ public class CombatFxHelper {
         );
     }
 
+    public static class UhdAnimVfx {
+        public final int fxId;
+        public final float x, y, size, angleDeg;
+        public final float duration;
+        public float elapsed = 0f;
+        public final int tintRgba;
+
+        public UhdAnimVfx(int fxId, float x, float y, float size, float angleDeg, float duration, int tintRgba) {
+            this.fxId = fxId;
+            this.x = x;
+            this.y = y;
+            this.size = size;
+            this.angleDeg = angleDeg;
+            this.duration = duration;
+            this.tintRgba = tintRgba;
+        }
+    }
+
     private final FrostEmberGame game;
     private final Random rng = new Random();
 
-    public final List<GameEntities.ProjectileEntity> projectiles = new java.util.ArrayList<>();
-    public final List<GameEntities.SlashArcVfx> slashes = new java.util.ArrayList<>();
-    public final List<GameEntities.TelegraphAoe> telegraphs = new java.util.ArrayList<>();
-    public final List<GameEntities.ParticleFx> particles = new java.util.ArrayList<>();
-    public final List<GameEntities.FloatingText> texts = new java.util.ArrayList<>();
+    public final List<GameEntities.ProjectileEntity> projectiles = new ArrayList<>();
+    public final List<GameEntities.SlashArcVfx> slashes = new ArrayList<>();
+    public final List<UhdAnimVfx> hdVfx = new ArrayList<>();
+    public final List<GameEntities.TelegraphAoe> telegraphs = new ArrayList<>();
+    public final List<GameEntities.ParticleFx> particles = new ArrayList<>();
+    public final List<GameEntities.FloatingText> texts = new ArrayList<>();
 
     public float screenShakeTimer = 0f;
     public float screenShakeStrength = 0f;
@@ -74,10 +96,16 @@ public class CombatFxHelper {
         }
     }
 
+    public void spawnHdVfx(int fxId, float x, float y, float size, float angleDeg, float duration, int tintRgba) {
+        hdVfx.add(new UhdAnimVfx(fxId, x, y, size, angleDeg, duration, tintRgba));
+    }
+
     public void spawnAttackVisual(float x, float y, float angle, ElementType el, float radius) {
+        float deg = (float) Math.toDegrees(angle);
         if (el == ElementType.ICE_MAGIC) {
             game.audio.play(ProceduralAudio.Sfx.ICE_CAST);
-            float spd = 420f;
+            game.hdAssets.playHdSfx(12, 1.0f);
+            float spd = 430f;
             projectiles.add(new GameEntities.ProjectileEntity(
                 x + (float) Math.cos(angle) * 16f,
                 y + (float) Math.sin(angle) * 16f,
@@ -86,60 +114,93 @@ public class CombatFxHelper {
                 radius / spd,
                 14f, 0f, ElementType.ICE_MAGIC, false, false, false, false, false
             ));
-            spawnParticles(x, y, 6, 0x5CE1FFFF, 90f, 5f);
+            spawnHdVfx(14, x, y, 86f, deg, 0.28f, 0x5CE1FFFF);
         } else {
             game.audio.play(el == ElementType.FIRE_MELEE ? ProceduralAudio.Sfx.FIRE_SLASH : ProceduralAudio.Sfx.SLASH);
+            game.hdAssets.playHdSfx(el == ElementType.FIRE_MELEE ? 5 : 1, 1.0f);
             slashes.add(new GameEntities.SlashArcVfx(x, y, angle, radius, 0.18f, el));
-            int col = el == ElementType.FIRE_MELEE ? 0xFF7030FF : 0xE2E8F0FF;
-            spawnParticles(x + (float) Math.cos(angle) * radius * 0.5f, y + (float) Math.sin(angle) * radius * 0.5f, 8, col, 130f, 5f);
+            spawnHdVfx(
+                el == ElementType.FIRE_MELEE ? 1 : 0,
+                x + (float) Math.cos(angle) * radius * 0.45f,
+                y + (float) Math.sin(angle) * radius * 0.45f,
+                radius * 1.55f, deg, 0.28f, el.colorRgba
+            );
         }
     }
 
     /**
-     * Executes hero's basic melee / fire-melee / ice-magic attack against local enemies.
+     * 3-Hit Combo Chain + Finisher basic attack (Melee / Fire Melee / Ice Magic).
      */
     public float performHeroBasicAttack(HeroController hero, SaveData save, List<GameEntities.EnemyEntity> enemies, DamageTarget targetCb) {
         WeaponArchetype wpn = hero.getActiveWeapon(save);
         ElementType el = wpn.defaultElement;
-        if (save.selectedRace == RaceType.MAGE && !wpn.isRangedIce()) {
-            // Mage empowers even melee into frost-infused if desired, or uses weapon element
-        }
         float atkSpeed = hero.getEffectiveAttackSpeed() * wpn.baseAttackSpeed;
-        hero.basicAtkCooldown = Math.max(0.18f, 0.48f / atkSpeed);
+        hero.basicAtkCooldown = Math.max(0.16f, 0.46f / atkSpeed);
+        hero.attackAnimTimer = 0.24f;
 
-        boolean crit = hero.stormhareCritReady > 0f || rng.nextFloat() < hero.stats.critChance;
+        int step = hero.comboStep;
+        hero.comboStep = (hero.comboStep + 1) % 3;
+        hero.comboChainTimer = 1.4f;
+        boolean isFinisher = (step == 2);
+
+        boolean crit = isFinisher || hero.stormhareCritReady > 0f || rng.nextFloat() < hero.stats.critChance;
         if (hero.stormhareCritReady > 0f) hero.stormhareCritReady = 0f;
 
         float statPower = (el == ElementType.ICE_MAGIC)
             ? (hero.stats.magic * 1.12f)
             : (hero.getEffectiveAttack() * 1.08f);
-        float dmg = statPower * wpn.damageCoefficient;
+        float dmg = statPower * wpn.damageCoefficient * (isFinisher ? 1.42f : (step == 1 ? 1.10f : 1.0f));
         if (crit) dmg *= hero.stats.critDamage;
+
+        hero.addAwakening(isFinisher ? 8f : 4f);
+        float deg = (float) Math.toDegrees(hero.aimAngle);
 
         if (wpn.isRangedIce()) {
             game.audio.play(ProceduralAudio.Sfx.ICE_CAST);
-            float vel = 440f;
+            game.hdAssets.playHdSfx(10 + step * 2, isFinisher ? 0.9f : 1.1f);
+            float vel = 450f;
             if (CombatBalance.hasPair(save.selectedRace, save.hybridRune, RaceType.MAGE, RaceType.RABBIT)) {
                 vel *= 1.30f;
             }
-            projectiles.add(new GameEntities.ProjectileEntity(
-                hero.x + (float) Math.cos(hero.aimAngle) * 16f,
-                hero.y + (float) Math.sin(hero.aimAngle) * 16f,
-                (float) Math.cos(hero.aimAngle) * vel,
-                (float) Math.sin(hero.aimAngle) * vel,
-                wpn.baseRange / vel,
-                14f, dmg, ElementType.ICE_MAGIC, true, false, false, true, crit
-            ));
-            spawnParticles(hero.x, hero.y, 5, 0x5CE1FFFF, 95f, 4f);
+            int bolts = isFinisher ? 3 : 1;
+            for (int b = 0; b < bolts; b++) {
+                float a = hero.aimAngle + (b - (bolts - 1) * 0.5f) * 0.17f;
+                projectiles.add(new GameEntities.ProjectileEntity(
+                    hero.x + (float) Math.cos(a) * 18f,
+                    hero.y + (float) Math.sin(a) * 18f,
+                    (float) Math.cos(a) * vel,
+                    (float) Math.sin(a) * vel,
+                    wpn.baseRange / vel,
+                    isFinisher ? 17f : 14f,
+                    bolts > 1 ? dmg * 0.58f : dmg,
+                    ElementType.ICE_MAGIC, true, isFinisher, isFinisher, true, crit
+                ));
+            }
+            if (isFinisher) {
+                spawnHdVfx(16, hero.x, hero.y, 120f, deg, 0.32f, 0x5CE1FFFF);
+                addShake(3.2f, 0.12f);
+            }
         } else {
             game.audio.play(el == ElementType.FIRE_MELEE ? ProceduralAudio.Sfx.FIRE_SLASH : ProceduralAudio.Sfx.SLASH);
-            slashes.add(new GameEntities.SlashArcVfx(hero.x, hero.y, hero.aimAngle, wpn.baseRange, 0.18f, el));
-            int col = el == ElementType.FIRE_MELEE ? 0xFF7030FF : 0xF8FAFCFF;
-            spawnParticles(
-                hero.x + (float) Math.cos(hero.aimAngle) * wpn.baseRange * 0.55f,
-                hero.y + (float) Math.sin(hero.aimAngle) * wpn.baseRange * 0.55f,
-                7, col, 120f, 5f
+            game.hdAssets.playHdSfx(isFinisher ? 7 : (el == ElementType.FIRE_MELEE ? 4 : 2), 1.0f);
+            float arcRadius = wpn.baseRange * (isFinisher ? 1.28f : 1.0f);
+            slashes.add(new GameEntities.SlashArcVfx(hero.x, hero.y, hero.aimAngle, arcRadius, 0.20f, el));
+
+            int fxId = isFinisher ? (el == ElementType.FIRE_MELEE ? 25 : 22) : (el == ElementType.FIRE_MELEE ? 1 : 0);
+            spawnHdVfx(
+                fxId,
+                hero.x + (float) Math.cos(hero.aimAngle) * arcRadius * 0.45f,
+                hero.y + (float) Math.sin(hero.aimAngle) * arcRadius * 0.45f,
+                arcRadius * (isFinisher ? 2.1f : 1.6f),
+                deg + (step == 1 ? 180f : 0f),
+                0.30f, el.colorRgba
             );
+
+            if (isFinisher) {
+                hero.hitStopTimer = 0.035f;
+                addShake(4.2f, 0.15f);
+                addFloatingText("FINISHER!", hero.x, hero.y + 38f, el.colorRgba, 1.05f);
+            }
 
             if (enemies != null && targetCb != null) {
                 float cosA = (float) Math.cos(hero.aimAngle);
@@ -149,14 +210,13 @@ public class CombatFxHelper {
                     float dx = en.x - hero.x;
                     float dy = en.y - hero.y;
                     float d = (float) Math.hypot(dx, dy);
-                    if (d <= wpn.baseRange + 22f) {
+                    if (d <= arcRadius + 24f) {
                         float dot = d < 8f ? 1f : (dx / d) * cosA + (dy / d) * sinA;
-                        if (dot >= 0.15f) {
-                            targetCb.onHeroHitEnemy(en, dmg, el, crit, false, false, hero.aimAngle, 150f);
-                            // Hybrid Frostfire Spellblade synergy: Fire Melee triggers Ice burst on Chilled foes!
+                        if (isFinisher || dot >= 0.12f) {
+                            targetCb.onHeroHitEnemy(en, dmg, el, crit, false, false, hero.aimAngle, isFinisher ? 220f : 150f);
                             if (el == ElementType.FIRE_MELEE && en.chillTimer > 0f
                                 && CombatBalance.hasPair(save.selectedRace, save.hybridRune, RaceType.WARRIOR, RaceType.MAGE)) {
-                                spawnParticles(en.x, en.y, 12, 0x5CE1FFFF, 180f, 6f);
+                                spawnHdVfx(14, en.x, en.y, 130f, 0f, 0.32f, 0x5CE1FFFF);
                                 targetCb.onHeroHitEnemy(en, dmg * 0.45f, ElementType.ICE_MAGIC, false, true, false, hero.aimAngle, 90f);
                             }
                         }
@@ -168,7 +228,7 @@ public class CombatFxHelper {
     }
 
     /**
-     * Executes any of the 4 Active Race Skills cleanly in both Dungeons and PvP.
+     * Executes any of the 4 Active Race Skills with 8-frame UHD VFX.
      */
     public float performHeroSkill(
         int slot,
@@ -178,6 +238,9 @@ public class CombatFxHelper {
         DamageTarget targetCb
     ) {
         RaceSkillDef.SkillInfo info = hero.consumeSkillCast(slot, save);
+        hero.attackAnimTimer = 0.30f;
+        hero.addAwakening(12f);
+
         int rank = Math.max(1, save.skillRanks[slot]);
         float rankMult = 1.0f + (rank - 1) * 0.16f;
         boolean crit = rng.nextFloat() < (hero.stats.critChance + 0.08f);
@@ -189,7 +252,6 @@ public class CombatFxHelper {
         float dmg = statPool * info.damageMult * rankMult;
         if (crit) dmg *= hero.stats.critDamage;
 
-        // Race-specific special buffs & movement bursts
         if (save.selectedRace == RaceType.WARRIOR && slot == 3) {
             hero.rageBuffTimer = 6.0f;
             addFloatingText("WARLORD RAGE!", hero.x, hero.y + 34f, 0xFF7030FF, 1.2f);
@@ -210,14 +272,13 @@ public class CombatFxHelper {
             hero.chillTimer = 0f;
             if (save.skillRanks[6] > 0) hero.mana = Math.min(hero.maxMana, hero.mana + hero.maxMana * 0.25f);
             addFloatingText("+" + Math.round(heal) + " HALO", hero.x, hero.y + 32f, 0x4ADE80FF, 1.25f);
-            spawnParticles(hero.x, hero.y, 16, 0xFDE047FF, 140f, 6f);
+            spawnHdVfx(18, hero.x, hero.y, 190f, 0f, 0.45f, 0xFDE047FF);
         } else if (save.selectedRace == RaceType.ANGEL && slot == 3) {
             hero.invulnTimer = Math.max(hero.invulnTimer, 1.8f);
             hero.healWithOverhealShield(hero.maxHp * 0.18f);
             addFloatingText("SANCTUARY!", hero.x, hero.y + 34f, 0xFDE047FF, 1.25f);
         }
 
-        // Dash-style forward lunge skills
         if ((save.selectedRace == RaceType.SHARK && slot == 1)
             || (save.selectedRace == RaceType.VAMPIRE && slot == 0)
             || (save.selectedRace == RaceType.RABBIT && slot == 0)
@@ -229,9 +290,12 @@ public class CombatFxHelper {
             hero.invulnTimer = Math.max(hero.invulnTimer, 0.22f);
         }
 
-        // Visual & Hit delivery
+        int vfxIdx = save.selectedRace.ordinal() * 4 + slot;
+        float deg = (float) Math.toDegrees(hero.aimAngle);
+
         if (info.element == ElementType.ICE_MAGIC && info.radiusOrRange >= 250f) {
             game.audio.play(ProceduralAudio.Sfx.ICE_CAST);
+            game.hdAssets.playHdSfx(20 + slot, 1.0f);
             int count = (slot == 0) ? 5 : 1;
             float spread = (slot == 0) ? 0.16f : 0f;
             boolean piercing = (slot == 1);
@@ -250,24 +314,19 @@ public class CombatFxHelper {
                     ElementType.ICE_MAGIC, true, piercing, freeze, true, crit
                 ));
             }
+            spawnHdVfx(vfxIdx, hero.x, hero.y, 130f, deg, 0.36f, info.element.colorRgba);
         } else {
-            // Radial AoE or sweeping slash
             boolean radial = (slot >= 2 || info.shortTag.equals("WHIRL") || info.shortTag.equals("NOVA"));
             game.audio.play(info.element == ElementType.ICE_MAGIC ? ProceduralAudio.Sfx.SHATTER : ProceduralAudio.Sfx.FIRE_SLASH);
+            game.hdAssets.playHdSfx(24 + vfxIdx, 1.0f);
             addShake(5f, 0.18f);
 
-            if (radial) {
-                spawnParticles(hero.x, hero.y, 24, info.element.colorRgba, 210f, 7f);
-                slashes.add(new GameEntities.SlashArcVfx(hero.x, hero.y, hero.aimAngle, info.radiusOrRange, 0.24f, info.element));
-                slashes.add(new GameEntities.SlashArcVfx(hero.x, hero.y, hero.aimAngle + 3.14f, info.radiusOrRange, 0.24f, info.element));
-            } else {
-                slashes.add(new GameEntities.SlashArcVfx(hero.x, hero.y, hero.aimAngle, info.radiusOrRange, 0.22f, info.element));
-                spawnParticles(
-                    hero.x + (float) Math.cos(hero.aimAngle) * info.radiusOrRange * 0.5f,
-                    hero.y + (float) Math.sin(hero.aimAngle) * info.radiusOrRange * 0.5f,
-                    14, info.element.colorRgba, 160f, 6f
-                );
-            }
+            spawnHdVfx(
+                vfxIdx,
+                radial ? hero.x : hero.x + (float) Math.cos(hero.aimAngle) * info.radiusOrRange * 0.4f,
+                radial ? hero.y : hero.y + (float) Math.sin(hero.aimAngle) * info.radiusOrRange * 0.4f,
+                info.radiusOrRange * 2.1f, deg, 0.38f, info.element.colorRgba
+            );
 
             if (enemies != null && targetCb != null) {
                 float cosA = (float) Math.cos(hero.aimAngle);
@@ -296,10 +355,137 @@ public class CombatFxHelper {
         return dmg;
     }
 
+    /**
+     * v2.0 Race Ultimate Awakening Move!
+     */
+    public void performHeroUltimate(HeroController hero, SaveData save, List<GameEntities.EnemyEntity> enemies, DamageTarget targetCb) {
+        if (!hero.canUseUltimate()) return;
+        hero.awakeningCharge = 0f;
+        hero.awakeningActiveTimer = 5.0f;
+        hero.invulnTimer = Math.max(hero.invulnTimer, 1.4f);
+        hero.hitStopTimer = 0.06f;
+        addShake(9f, 0.35f);
+        game.audio.play(ProceduralAudio.Sfx.BOSS_ROAR);
+        game.hdAssets.playHdSfx(40 + save.selectedRace.ordinal(), 0.9f);
+        game.triggerHaptic(55);
+
+        ElementType el;
+        String title;
+        float radius = 260f;
+        switch (save.selectedRace) {
+            case SHARK:
+                el = ElementType.ICE_MAGIC;
+                title = "ABYSSAL MAELSTROM!";
+                hero.aegisBuffTimer = 7f;
+                hero.bloodShield = hero.maxHp * 0.35f;
+                break;
+            case WARRIOR:
+                el = ElementType.FIRE_MELEE;
+                title = "INFERNO CATACLYSM!";
+                hero.rageBuffTimer = 7f;
+                break;
+            case MAGE:
+                el = ElementType.ICE_MAGIC;
+                title = "ABSOLUTE PERMAFROST!";
+                radius = 300f;
+                break;
+            case VAMPIRE:
+                el = ElementType.PHYSICAL;
+                title = "BLOOD ECLIPSE!";
+                hero.feastBuffTimer = 7f;
+                hero.healWithOverhealShield(hero.maxHp * 0.30f);
+                break;
+            case RABBIT:
+                el = ElementType.PHYSICAL;
+                title = "PHANTOM BLITZ!";
+                hero.hyperBuffTimer = 7f;
+                break;
+            case ANGEL:
+            default:
+                el = ElementType.ICE_MAGIC;
+                title = "SERAPHIC JUDGMENT!";
+                hero.healWithOverhealShield(hero.maxHp * 0.42f);
+                hero.mana = hero.maxMana;
+                break;
+        }
+
+        addFloatingText(title, hero.x, hero.y + 46f, 0xFACC15FF, 1.55f);
+        spawnHdVfx(24 + save.selectedRace.ordinal(), hero.x, hero.y, radius * 2.3f, 0f, 0.65f, el.colorRgba);
+        spawnParticles(hero.x, hero.y, 32, el.colorRgba, 280f, 8f);
+
+        float ultDmg = (el == ElementType.ICE_MAGIC ? hero.stats.magic : hero.getEffectiveAttack()) * 3.6f;
+        if (enemies != null && targetCb != null) {
+            for (GameEntities.EnemyEntity en : enemies) {
+                if (!en.alive) continue;
+                float dx = en.x - hero.x;
+                float dy = en.y - hero.y;
+                float d = (float) Math.hypot(dx, dy);
+                if (d <= radius) {
+                    float ang = (float) Math.atan2(dy, dx);
+                    targetCb.onHeroHitEnemy(en, ultDmg, el, true, el == ElementType.ICE_MAGIC, el == ElementType.ICE_MAGIC, ang, 310f);
+                }
+            }
+        }
+    }
+
+    /**
+     * Updates Companion Pet positioning & combat attacks/heals.
+     */
+    public void updatePetCompanion(float dt, HeroController hero, SaveData save, List<GameEntities.EnemyEntity> enemies, DamageTarget targetCb) {
+        if (save.equippedPet == null) return;
+        float targetX = hero.x - (float) Math.cos(hero.aimAngle) * 34f;
+        float targetY = hero.y - (float) Math.sin(hero.aimAngle) * 34f + 16f;
+        if (hero.petX == 0f && hero.petY == 0f) {
+            hero.petX = targetX;
+            hero.petY = targetY;
+        }
+        hero.petX += (targetX - hero.petX) * Math.min(1f, dt * 6f);
+        hero.petY += (targetY - hero.petY) * Math.min(1f, dt * 6f);
+
+        hero.petAttackTimer -= dt;
+        if (hero.petAttackTimer <= 0f) {
+            hero.petAttackTimer = 2.2f;
+            if (save.equippedPet == PetType.MINI_CHERUB) {
+                hero.healWithOverhealShield(hero.maxHp * 0.04f);
+                spawnParticles(hero.x, hero.y, 6, 0x4ADE80FF, 80f, 4f);
+            }
+            if (enemies != null && targetCb != null) {
+                GameEntities.EnemyEntity nearest = null;
+                float best = 290f;
+                for (GameEntities.EnemyEntity en : enemies) {
+                    if (!en.alive) continue;
+                    float d = (float) Math.hypot(en.x - hero.petX, en.y - hero.petY);
+                    if (d < best) { best = d; nearest = en; }
+                }
+                if (nearest != null) {
+                    float ang = (float) Math.atan2(nearest.y - hero.petY, nearest.x - hero.petX);
+                    float petDmg = Math.max(12f, (hero.stats.magic + hero.getEffectiveAttack()) * 0.35f);
+                    if (save.equippedPet == PetType.MINI_SHARK) {
+                        spawnHdVfx(28, hero.petX, hero.petY, 120f, 0f, 0.28f, save.equippedPet.colorRgba);
+                        targetCb.onHeroHitEnemy(nearest, petDmg, ElementType.ICE_MAGIC, false, true, false, ang, 110f);
+                    } else {
+                        projectiles.add(new GameEntities.ProjectileEntity(
+                            hero.petX, hero.petY,
+                            (float) Math.cos(ang) * 360f, (float) Math.sin(ang) * 360f,
+                            0.9f, 11f, petDmg, save.equippedPet.element, true, false, false, true, false
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
     public void updateVfx(float dt) {
         if (screenShakeTimer > 0f) {
             screenShakeTimer -= dt;
             if (screenShakeTimer <= 0f) screenShakeStrength = 0f;
+        }
+
+        Iterator<UhdAnimVfx> hit = hdVfx.iterator();
+        while (hit.hasNext()) {
+            UhdAnimVfx v = hit.next();
+            v.elapsed += dt;
+            if (v.elapsed >= v.duration) hit.remove();
         }
 
         Iterator<GameEntities.SlashArcVfx> sit = slashes.iterator();
@@ -330,7 +516,6 @@ public class CombatFxHelper {
     }
 
     public void renderWorldVfx(SpriteBatch batch) {
-        // Telegraphed AoE ground rings
         for (GameEntities.TelegraphAoe t : telegraphs) {
             float prog = Math.min(1f, t.elapsed / Math.max(0.05f, t.duration));
             if (t.element == ElementType.ICE_MAGIC) {
@@ -345,41 +530,31 @@ public class CombatFxHelper {
             batch.draw(game.sprites.circleGlow, t.x - inner * 0.5f, t.y - inner * 0.5f, inner, inner);
         }
 
-        // Slash arcs
-        for (GameEntities.SlashArcVfx s : slashes) {
-            float alpha = Math.max(0f, s.life / s.maxLife);
-            if (s.element == ElementType.FIRE_MELEE) {
-                batch.setColor(1f, 0.50f, 0.18f, alpha * 0.9f);
-            } else if (s.element == ElementType.ICE_MAGIC) {
-                batch.setColor(0.36f, 0.88f, 1f, alpha * 0.85f);
-            } else {
-                batch.setColor(0.92f, 0.96f, 1f, alpha * 0.85f);
-            }
-            float deg = (float) Math.toDegrees(s.angle);
-            float sz = s.radius * 1.4f;
+        for (UhdAnimVfx v : hdVfx) {
+            int frame = Math.min(7, (int) ((v.elapsed / Math.max(0.01f, v.duration)) * 8f));
+            TextureRegion reg = game.hdAssets.getVfxFrame(v.fxId, frame);
+            Color c = new Color(v.tintRgba);
+            c.a = 0.92f;
+            batch.setColor(c);
             batch.draw(
-                game.sprites.flameArc,
-                s.x - sz * 0.3f, s.y - sz * 0.5f,
-                sz * 0.3f, sz * 0.5f,
-                sz, sz, 1f, 1f, deg
+                reg,
+                v.x - v.size * 0.5f, v.y - v.size * 0.5f,
+                v.size * 0.5f, v.size * 0.5f,
+                v.size, v.size, 1f, 1f, v.angleDeg
             );
         }
 
-        // Ice Projectiles
         for (GameEntities.ProjectileEntity p : projectiles) {
             batch.setColor(0.38f, 0.90f, 1f, 0.45f);
             batch.draw(game.sprites.circleGlow, p.x - p.radius * 1.6f, p.y - p.radius * 1.6f, p.radius * 3.2f, p.radius * 3.2f);
             batch.setColor(Color.WHITE);
             float deg = (float) Math.toDegrees(Math.atan2(p.vy, p.vx));
-            batch.draw(
-                game.sprites.frostBolt,
-                p.x - 14f, p.y - 14f,
-                14f, 14f, 28f, 28f,
-                1f, 1f, deg
-            );
+            TextureRegion bolt = p.element == ElementType.ICE_MAGIC
+                ? game.hdAssets.getVfxFrame(14, (int) (p.life * 20f) % 8)
+                : game.hdAssets.getVfxFrame(1, (int) (p.life * 20f) % 8);
+            batch.draw(bolt, p.x - 18f, p.y - 18f, 18f, 18f, 36f, 36f, 1f, 1f, deg);
         }
 
-        // Particles
         for (GameEntities.ParticleFx p : particles) {
             Color c = new Color(p.colorRgba);
             c.a *= Math.max(0f, p.life / p.maxLife);
@@ -387,7 +562,6 @@ public class CombatFxHelper {
             batch.draw(game.sprites.circleGlow, p.x - p.size, p.y - p.size, p.size * 2f, p.size * 2f);
         }
 
-        // Floating damage & status texts
         BitmapFont f = game.ui.fontSmall;
         float prevScaleX = f.getData().scaleX;
         float prevScaleY = f.getData().scaleY;
@@ -411,38 +585,58 @@ public class CombatFxHelper {
         boolean blocking, boolean dashing, boolean flying, float hitFlashTimer,
         float animTime
     ) {
-        float flyBob = flying ? (4f + (float) Math.sin(animTime * 5f) * 3f) : 0f;
-        // Ground shadow (smaller when Angel is flying!)
-        batch.setColor(0f, 0f, 0f, flying ? 0.30f : 0.45f);
-        float sw = flying ? 26f : 34f;
-        batch.draw(game.sprites.circleGlow, x - sw * 0.5f, y - 16f, sw, 14f);
+        drawHeroSpriteHd(batch, game, x, y, aimAngle, race, weapon, 0, false, false, blocking, dashing, flying, hitFlashTimer, animTime);
+    }
 
-        // Hero race pixel sprite
+    public static void drawHeroSpriteHd(
+        SpriteBatch batch,
+        FrostEmberGame game,
+        float x, float y, float aimAngle,
+        RaceType race, WeaponArchetype weapon, int weaponVariant,
+        boolean moving, boolean attacking,
+        boolean blocking, boolean dashing, boolean flying, float hitFlashTimer,
+        float animTime
+    ) {
+        float flyBob = flying ? (5f + (float) Math.sin(animTime * 5f) * 3.5f) : 0f;
+        batch.setColor(0f, 0f, 0f, flying ? 0.28f : 0.45f);
+        float sw = flying ? 28f : 38f;
+        batch.draw(game.sprites.circleGlow, x - sw * 0.5f, y - 18f, sw, 14f);
+
+        int animState = dashing ? 3 : (attacking ? 2 : (moving ? 1 : 0));
+        int frame = ((int) (animTime * 11f)) % 8;
+        TextureRegion reg = game.hdAssets.getRaceFrame(race, animState, frame);
+
         if (hitFlashTimer > 0f) batch.setColor(1f, 0.35f, 0.35f, 1f);
-        else if (dashing) batch.setColor(0.65f, 0.92f, 1f, 0.72f);
+        else if (dashing) batch.setColor(0.65f, 0.92f, 1f, 0.78f);
         else batch.setColor(Color.WHITE);
 
         boolean flipX = Math.cos(aimAngle) < -0.1f;
-        TextureRegion reg = game.sprites.raceSprites.get(race);
-        float drawX = flipX ? x + 22f : x - 22f;
-        float drawW = flipX ? -44f : 44f;
-        batch.draw(reg, drawX, y - 18f + flyBob, drawW, 44f);
+        float drawX = flipX ? x + 28f : x - 28f;
+        float drawW = flipX ? -56f : 56f;
+        batch.draw(reg, drawX, y - 24f + flyBob, drawW, 56f);
 
-        // Held Weapon sprite
         if (weapon != null) {
-            TextureRegion wReg = game.sprites.weaponIcons.get(weapon);
-            float wx = x + (float) Math.cos(aimAngle) * 18f;
-            float wy = y + (float) Math.sin(aimAngle) * 18f + flyBob;
+            TextureRegion wReg = game.hdAssets.getWeaponTexture(weapon, weaponVariant);
+            float wx = x + (float) Math.cos(aimAngle) * 20f;
+            float wy = y + (float) Math.sin(aimAngle) * 20f + flyBob;
             float deg = (float) Math.toDegrees(aimAngle) - 45f;
             batch.setColor(Color.WHITE);
-            batch.draw(wReg, wx - 14f, wy - 14f, 14f, 14f, 28f, 28f, 1f, 1f, deg);
+            batch.draw(wReg, wx - 18f, wy - 18f, 18f, 18f, 36f, 36f, 1f, 1f, deg);
         }
 
-        // Active Shield barrier visual
         if (blocking) {
-            batch.setColor(0.38f, 0.82f, 1f, 0.48f);
-            batch.draw(game.sprites.circleGlow, x - 28f, y - 28f + flyBob, 56f, 56f);
+            TextureRegion shFx = game.hdAssets.getVfxFrame(30, frame);
+            batch.setColor(0.38f, 0.85f, 1f, 0.55f);
+            batch.draw(shFx, x - 34f, y - 34f + flyBob, 68f, 68f);
         }
         batch.setColor(Color.WHITE);
+    }
+
+    public static void drawPetCompanion(SpriteBatch batch, FrostEmberGame game, HeroController hero, SaveData save, float animTime) {
+        if (save.equippedPet == null) return;
+        float bob = (float) Math.sin(animTime * 4.5f) * 4f;
+        TextureRegion pReg = game.hdAssets.getPetPortrait(save.equippedPet);
+        batch.setColor(Color.WHITE);
+        batch.draw(pReg, hero.petX - 15f, hero.petY - 15f + bob, 30f, 30f);
     }
 }

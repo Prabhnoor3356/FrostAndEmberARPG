@@ -7,4 +7,5 @@ local.properties
 *.iml
 .idea/
 android/libs/
+android/assets/
 out/

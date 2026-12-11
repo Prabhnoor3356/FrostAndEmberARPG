@@ -19,7 +19,7 @@ import java.util.Random;
  * Blue Gem Salvage & Shop, Race Skill Tree, Stat Points, and Hybrid Rune Fusion.
  */
 public class HeroInspectModal {
-    public enum Tab { GEAR, SKILLS, SHOP }
+    public enum Tab { GEAR, SKILLS, PETS_ENCHANT, SHOP }
 
     private final FrostEmberGame game;
     private final Runnable onStatsChanged;
@@ -41,6 +41,7 @@ public class HeroInspectModal {
         Table topTabs = new Table();
         TextButton tabGear = UiHelper.smallBtn(skin, "GEAR & SETS", 0xF59E0BFF);
         TextButton tabSkills = UiHelper.smallBtn(skin, "SKILLS & HYBRID", 0x38BDF8FF);
+        TextButton tabPets = UiHelper.smallBtn(skin, "PETS & ENCHANT", 0xC084FCFF);
         TextButton tabShop = UiHelper.smallBtn(skin, "BLUE GEM SHOP", 0x4ADE80FF);
         gemHeader = UiHelper.label(skin, "", "small", 0x38BDF8FF);
         TextButton btnClose = UiHelper.smallBtn(skin, "CLOSE", 0xF87171FF);
@@ -51,6 +52,9 @@ public class HeroInspectModal {
         tabSkills.addListener(new ClickListener() {
             @Override public void clicked(InputEvent e, float x, float y) { activeTab = Tab.SKILLS; rebuild(); }
         });
+        tabPets.addListener(new ClickListener() {
+            @Override public void clicked(InputEvent e, float x, float y) { activeTab = Tab.PETS_ENCHANT; rebuild(); }
+        });
         tabShop.addListener(new ClickListener() {
             @Override public void clicked(InputEvent e, float x, float y) { activeTab = Tab.SHOP; rebuild(); }
         });
@@ -58,10 +62,11 @@ public class HeroInspectModal {
             @Override public void clicked(InputEvent e, float x, float y) { window.remove(); }
         });
 
-        topTabs.add(tabGear).height(40f).padRight(8f);
-        topTabs.add(tabSkills).height(40f).padRight(8f);
-        topTabs.add(tabShop).height(40f).padRight(14f);
-        topTabs.add(gemHeader).expandX().right().padRight(12f);
+        topTabs.add(tabGear).height(40f).padRight(6f);
+        topTabs.add(tabSkills).height(40f).padRight(6f);
+        topTabs.add(tabPets).height(40f).padRight(6f);
+        topTabs.add(tabShop).height(40f).padRight(10f);
+        topTabs.add(gemHeader).expandX().right().padRight(10f);
         topTabs.add(btnClose).size(90f, 40f);
 
         this.body = new Table();
@@ -95,6 +100,7 @@ public class HeroInspectModal {
 
         if (activeTab == Tab.GEAR) buildGearTab();
         else if (activeTab == Tab.SKILLS) buildSkillsAndHybridTab();
+        else if (activeTab == Tab.PETS_ENCHANT) buildPetsAndEnchantTab();
         else buildShopTab();
     }
 
@@ -118,7 +124,7 @@ public class HeroInspectModal {
             row.pad(4f);
 
             TextureRegion iconReg = item != null
-                ? game.sprites.weaponIcons.get(item.archetype)
+                ? game.hdAssets.getGearTexture(item)
                 : game.sprites.slotIcons.get(slot);
             Image img = new Image(new TextureRegionDrawable(iconReg));
             row.add(img).size(28f, 28f).padRight(6f);
@@ -192,7 +198,7 @@ public class HeroInspectModal {
             row.setBackground(skin.getDrawable("panel-frost"));
             row.pad(5f);
 
-            Image img = new Image(new TextureRegionDrawable(game.sprites.weaponIcons.get(item.archetype)));
+            Image img = new Image(new TextureRegionDrawable(game.hdAssets.getGearTexture(item)));
             row.add(img).size(26f, 26f).padRight(6f);
 
             Table info = new Table();
@@ -439,6 +445,121 @@ public class HeroInspectModal {
         });
 
         body.add(shop).grow();
+    }
+
+    private void buildPetsAndEnchantTab() {
+        Skin skin = game.ui.skin;
+        SaveData s = game.save;
+
+        Table left = new Table();
+        left.setBackground(skin.getDrawable("panel-dark"));
+        left.pad(8f);
+        left.add(UiHelper.label(skin, "COMPANION PETS (6 UHD SPIRITS)", "small", 0xFACC15FF)).left().padBottom(6f).row();
+
+        Table petList = new Table();
+        for (PetType pt : PetType.values()) {
+            Table row = new Table();
+            row.setBackground(skin.getDrawable("panel-frost"));
+            row.pad(5f);
+
+            Image img = new Image(new TextureRegionDrawable(game.hdAssets.getPetPortrait(pt)));
+            row.add(img).size(44f, 44f).padRight(8f);
+
+            Table info = new Table();
+            info.add(UiHelper.label(skin, pt.displayName, "small", pt.colorRgba)).left().row();
+            Label desc = UiHelper.label(skin, pt.description, "small", 0xCBD5E1FF);
+            desc.setWrap(true);
+            info.add(desc).growX().left();
+            row.add(info).growX().left();
+
+            boolean owned = s.unlockedPets.contains(pt);
+            boolean eq = s.equippedPet == pt;
+            if (eq) {
+                row.add(UiHelper.label(skin, "ACTIVE", "small", 0x4ADE80FF)).padLeft(6f);
+            } else if (owned) {
+                TextButton btn = UiHelper.smallBtn(skin, "EQUIP", 0x4ADE80FF);
+                btn.addListener(new ClickListener() {
+                    @Override public void clicked(InputEvent e, float x, float y) {
+                        s.equippedPet = pt;
+                        game.audio.play(ProceduralAudio.Sfx.PICKUP_GEM);
+                        notifyRefresh();
+                    }
+                });
+                row.add(btn).height(34f).padLeft(6f);
+            } else {
+                TextButton buy = UiHelper.smallBtn(skin, pt.gemCost + "G", 0x38BDF8FF);
+                buy.addListener(new ClickListener() {
+                    @Override public void clicked(InputEvent e, float x, float y) {
+                        if (s.blueGems >= pt.gemCost) {
+                            s.blueGems -= pt.gemCost;
+                            s.unlockedPets.add(pt);
+                            s.equippedPet = pt;
+                            game.audio.play(ProceduralAudio.Sfx.LEVEL_UP);
+                            notifyRefresh();
+                        }
+                    }
+                });
+                row.add(buy).height(34f).padLeft(6f);
+            }
+            petList.add(row).growX().padBottom(4f).row();
+        }
+        left.add(new ScrollPane(petList, skin)).grow();
+
+        Table right = new Table();
+        right.setBackground(skin.getDrawable("panel-dark"));
+        right.pad(8f);
+        right.add(UiHelper.label(skin, "BLACKSMITH ENCHANTING & RECORDS", "small", 0xC084FCFF)).left().padBottom(6f).row();
+
+        GearItem wpn = s.equipped.get(GearSlot.WEAPON);
+        GearItem shd = s.equipped.get(GearSlot.SHIELD);
+        Table enchBox = new Table();
+        enchBox.setBackground(skin.getDrawable("panel-frost"));
+        enchBox.pad(8f);
+        enchBox.add(UiHelper.label(
+            skin,
+            "Active Weapon: " + (wpn != null ? wpn.getDisplayName() : "None"),
+            "small", 0xFACC15FF
+        )).left().colspan(2).row();
+        enchBox.add(UiHelper.label(
+            skin,
+            "Active Shield: " + (shd != null ? shd.getDisplayName() : "None"),
+            "small", 0x93C5FDFF
+        )).left().colspan(2).padBottom(8f).row();
+
+        for (EnchantType et : EnchantType.values()) {
+            if (et == EnchantType.NONE) continue;
+            Table erow = new Table();
+            erow.add(UiHelper.label(skin, et.title + ": " + et.description, "small", et.colorRgba)).expandX().left();
+            TextButton applyWpn = UiHelper.smallBtn(skin, "WPN (45G)", et.colorRgba);
+            applyWpn.addListener(new ClickListener() {
+                @Override public void clicked(InputEvent e, float x, float y) {
+                    if (wpn != null && s.blueGems >= 45) {
+                        s.blueGems -= 45;
+                        wpn.enchant = et;
+                        game.audio.play(ProceduralAudio.Sfx.PARRY);
+                        notifyRefresh();
+                    }
+                }
+            });
+            erow.add(applyWpn).height(34f).padLeft(6f);
+            enchBox.add(erow).growX().colspan(2).padBottom(4f).row();
+        }
+
+        int bossDefeated = Integer.bitCount(s.defeatedBossMask);
+        Label records = UiHelper.label(
+            skin,
+            "Bestiary Bosses Slain: " + bossDefeated + "/12  |  Boss Rush Best: " + s.bossRushBestWave
+            + "  |  Endless Best Wave: " + s.endlessBestWave + "\nTotal Kills: " + s.totalKills
+            + "  |  PvP Wins: " + s.pvpWins,
+            "small", 0xE2E8F0FF
+        );
+        records.setWrap(true);
+
+        right.add(new ScrollPane(enchBox, skin)).grow().row();
+        right.add(records).growX().padTop(8f);
+
+        body.add(left).grow().width(540f).padRight(8f);
+        body.add(right).grow();
     }
 
     private void addShopRow(Table parent, String title, String desc, int cost, Runnable onBuy) {

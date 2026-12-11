@@ -18,6 +18,13 @@ mkdir -p "$BUILD/gen" "$BUILD/classes" "$BUILD/res-compiled" "$BUILD/dex" "$BUIL
 
 echo "[1/7] Generating launcher icon & extracting libGDX native .so libraries..."
 python3 "$ROOT/scripts/package_aligned_apk.py" icon "$ROOT/android/res/drawable/ic_launcher.png"
+mkdir -p "$ROOT/android/assets/fonts"
+unzip -o -j "$GDX_JAR" com/badlogic/gdx/utils/lsans-15.fnt com/badlogic/gdx/utils/lsans-15.png -d "$ROOT/android/assets/fonts" >/dev/null
+if [ ! -f "$ROOT/android/assets/audio/bgm_menu.wav" ]; then
+  echo "Generating 1,184+ UHD assets via C generator..."
+  clang -O3 "$ROOT/scripts/generate_uhd_assets.c" -lz -lm -o "$BUILD/gen_uhd_assets"
+  "$BUILD/gen_uhd_assets" "$ROOT/android/assets"
+fi
 unzip -o -j "$DEPS/gdx-natives-arm64.jar" "*.so" -d "$BUILD/lib/arm64-v8a" >/dev/null
 unzip -o -j "$DEPS/gdx-natives-armv7.jar" "*.so" -d "$BUILD/lib/armeabi-v7a" >/dev/null
 mkdir -p "$ROOT/android/libs/arm64-v8a" "$ROOT/android/libs/armeabi-v7a"
@@ -55,11 +62,12 @@ d8 --release --min-api 24 --lib "$ANDROID_JAR" \
   "$GDX_JNIGEN_JAR" \
   "$GDX_ANDROID_JAR"
 
-echo "[6/7] Packaging 16KB-aligned APK with classpath resources..."
+echo "[6/7] Packaging 200MB+ 16KB-aligned APK with UHD assets & audio..."
 python3 "$ROOT/scripts/package_aligned_apk.py" pack \
   "$BUILD/resources.ap_" \
   "$BUILD/dex/classes.dex" \
   "$BUILD/lib" \
+  "$ROOT/android/assets" \
   "$BUILD/unsigned.apk" \
   "$GDX_JAR" \
   "$GDX_JNIGEN_JAR" \

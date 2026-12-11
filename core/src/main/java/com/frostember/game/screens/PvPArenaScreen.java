@@ -62,7 +62,12 @@ public class PvPArenaScreen extends ScreenAdapter {
     // Local temporary PvP weapon override when picking up 30s arena drops
     private WeaponArchetype arenaWeaponOverride = null;
     private Rarity arenaWeaponRarity = Rarity.UNCOMMON;
+    private int arenaWeaponVariant = 0;
     private String arenaWeaponTitle = null;
+    private int localKillsLast = 0;
+    private int localStreak = 0;
+    private String killstreakText = "";
+    private float killstreakTimer = 0f;
 
     public PvPArenaScreen(FrostEmberGame game) {
         this.game = game;
@@ -169,6 +174,8 @@ public class PvPArenaScreen extends ScreenAdapter {
             @Override public void onSkillPressed(int slot) {
                 if (!inArena || !hero.canCastSkill(slot, game.save)) return;
                 RaceSkillDef.SkillInfo info = hero.consumeSkillCast(slot, game.save);
+                hero.attackAnimTimer = 0.28f;
+                hero.addAwakening(12f);
                 if (game.save.selectedRace == RaceType.ANGEL && slot == 1) {
                     hero.healWithOverhealShield(hero.maxHp * 0.2f);
                 }
@@ -183,6 +190,17 @@ public class PvPArenaScreen extends ScreenAdapter {
                 client.sendAttack(hero.aimAngle, slot + 1, info.element, info.radiusOrRange, 28f * info.damageMult);
             }
 
+            @Override public void onUltimatePressed() {
+                if (!inArena || !hero.canUseUltimate()) return;
+                hero.awakeningCharge = 0f;
+                hero.invulnTimer = Math.max(hero.invulnTimer, 1.0f);
+                fx.spawnHdVfx(24 + game.save.selectedRace.ordinal(), hero.x, hero.y, 460f, 0f, 0.55f, game.save.selectedRace.colorRgba);
+                ElementType ultEl = (game.save.selectedRace == RaceType.MAGE || game.save.selectedRace == RaceType.ANGEL)
+                    ? ElementType.ICE_MAGIC : ElementType.FIRE_MELEE;
+                client.sendAttack(hero.aimAngle, 4, ultEl, 250f, 62f);
+                fx.addFloatingText("AWAKENING!", hero.x, hero.y + 42f, 0xFACC15FF, 1.45f);
+            }
+
             @Override public void onDashPressed() {
                 if (inArena && hero.tryDash(hud.moveX, hud.moveY, game.save)) {
                     game.audio.play(ProceduralAudio.Sfx.DASH);
@@ -195,6 +213,7 @@ public class PvPArenaScreen extends ScreenAdapter {
                     if (nearDrop.item.slot == GearSlot.WEAPON) {
                         arenaWeaponOverride = nearDrop.item.archetype;
                         arenaWeaponRarity = nearDrop.item.rarity;
+                        arenaWeaponVariant = nearDrop.item.visualVariant;
                         arenaWeaponTitle = nearDrop.item.name;
                     }
                     game.audio.play(ProceduralAudio.Sfx.LEVEL_UP);
@@ -267,9 +286,13 @@ public class PvPArenaScreen extends ScreenAdapter {
         inArena = true;
         arenaMap = new ArenaMapLayout(client.mapSeed);
         arenaWeaponOverride = null;
+        arenaWeaponVariant = 0;
         arenaWeaponTitle = null;
+        localKillsLast = 0;
+        localStreak = 0;
         hero.x = arenaMap.size * 0.5f * TILE;
         hero.y = arenaMap.size * 0.5f * TILE;
+        game.hdAssets.playMusic("bgm_pvp");
         Gdx.input.setInputProcessor(hud.stage);
     }
 
@@ -278,12 +301,27 @@ public class PvPArenaScreen extends ScreenAdapter {
         hero.updateTimers(dt);
 
         // Sync local HP/Mana & position from authoritative server snapshot
+        if (killstreakTimer > 0f) killstreakTimer -= dt;
         MultiplayerClient.RemotePlayer me = client.players.get(client.localPlayerId);
         if (me != null) {
             hero.hp = me.hp;
             hero.maxHp = Math.max(1f, me.maxHp);
             hero.mana = me.mana;
             hero.maxMana = Math.max(1f, me.maxMana);
+            if (me.hp <= 0f) localStreak = 0;
+            if (me.kills > localKillsLast) {
+                int gained = me.kills - localKillsLast;
+                localKillsLast = me.kills;
+                localStreak += gained;
+                hero.addAwakening(25f);
+                if (localStreak >= 2) {
+                    killstreakText = localStreak == 2 ? "DOUBLE KILL!"
+                        : (localStreak == 3 ? "TRIPLE KILL!"
+                        : (localStreak == 4 ? "RAMPAGE!" : "FROSTFIRE GODLIKE!"));
+                    killstreakTimer = 2.8f;
+                    game.audio.play(ProceduralAudio.Sfx.LEVEL_UP);
+                }
+            }
             if (me.hp > 0f && Math.hypot(me.x - hero.x, me.y - hero.y) > 170f) {
                 hero.x = me.x;
                 hero.y = me.y;
@@ -323,6 +361,8 @@ public class PvPArenaScreen extends ScreenAdapter {
             if (hud.attackHeld && hero.basicAtkCooldown <= 0f) {
                 WeaponArchetype wpn = getActiveArenaWeapon();
                 hero.basicAtkCooldown = Math.max(0.22f, 0.50f / (hero.getEffectiveAttackSpeed() * wpn.baseAttackSpeed));
+                hero.attackAnimTimer = 0.22f;
+                hero.addAwakening(5f);
                 float baseDmg = (wpn.isRangedIce() ? hero.stats.magic : hero.getEffectiveAttack()) * 0.45f * wpn.damageCoefficient;
                 client.sendAttack(hero.aimAngle, 0, wpn.defaultElement, wpn.baseRange, baseDmg);
             }
@@ -415,10 +455,10 @@ public class PvPArenaScreen extends ScreenAdapter {
                 float wx = tx * TILE, wy = ty * TILE;
                 if (t == ArenaMapLayout.TILE_WALL) {
                     batch.setColor(COL_ARENA_WALL);
-                    batch.draw(game.sprites.tileWall, wx, wy, TILE, TILE);
+                    batch.draw(game.hdAssets.getTile(40), wx, wy, TILE, TILE);
                 } else {
                     batch.setColor(COL_ARENA_FLOOR);
-                    batch.draw(game.sprites.tileFloor, wx, wy, TILE, TILE);
+                    batch.draw(game.hdAssets.getTile(36 + ((tx + ty) % 3)), wx, wy, TILE, TILE);
                     batch.setColor(Color.WHITE);
                     if (t == ArenaMapLayout.TILE_PILLAR) batch.draw(game.sprites.tilePillar, wx, wy, TILE, TILE);
                     else if (t == ArenaMapLayout.TILE_ICE_PATCH) batch.draw(game.sprites.tileIce, wx, wy, TILE, TILE);
@@ -443,12 +483,12 @@ public class PvPArenaScreen extends ScreenAdapter {
             batch.setColor(rc);
             batch.draw(game.sprites.circleGlow, d.x - 32f, d.y - 32f, 64f, 64f);
             batch.setColor(Color.WHITE);
-            batch.draw(game.sprites.weaponIcons.get(d.item.archetype), d.x - 18f, d.y - 18f + bob, 36f, 36f);
+            batch.draw(game.hdAssets.getGearTexture(d.item), d.x - 20f, d.y - 20f + bob, 40f, 40f);
             game.ui.fontSmall.setColor(new Color(d.item.rarity.colorRgba));
             game.ui.fontSmall.draw(batch, d.item.rarity.label + " " + d.item.name, d.x - 64f, d.y + 38f);
         }
 
-        // Draw all combatants
+        // Draw all combatants (UHD animated)
         for (MultiplayerClient.RemotePlayer rp : client.players.values()) {
             if (rp.hp <= 0f) continue;
             boolean isSelf = rp.id == client.localPlayerId;
@@ -459,9 +499,12 @@ public class PvPArenaScreen extends ScreenAdapter {
             boolean dash = isSelf ? hero.dashTimer > 0f : rp.dashing;
             boolean fly = isSelf ? hero.stats.canFly : rp.flying;
             WeaponArchetype wpn = isSelf ? getActiveArenaWeapon() : rp.weaponArch;
+            int wVar = isSelf ? arenaWeaponVariant : rp.weaponRarity.ordinal();
+            boolean mv = isSelf && (Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f);
+            boolean atk = isSelf && hero.attackAnimTimer > 0f;
 
-            CombatFxHelper.drawHeroSprite(
-                batch, game, rx, ry, aim, rp.race, wpn, blk, dash, fly, rp.hitFlashTimer, animTime
+            CombatFxHelper.drawHeroSpriteHd(
+                batch, game, rx, ry, aim, rp.race, wpn, wVar, mv, atk, blk, dash, fly, rp.hitFlashTimer, animTime
             );
 
             // Overhead Name & HP
@@ -529,6 +572,11 @@ public class PvPArenaScreen extends ScreenAdapter {
             float px = rp.id == client.localPlayerId ? hero.x : rp.x;
             float py = rp.id == client.localPlayerId ? hero.y : rp.y;
             batch.draw(game.sprites.whitePixel, mx + px * scale - 2f, my + py * scale - 2f, 5f, 5f);
+        }
+
+        if (killstreakTimer > 0f && !killstreakText.isEmpty()) {
+            game.ui.fontLarge.setColor(new Color(0xFACC15FF));
+            game.ui.fontLarge.draw(batch, killstreakText, sw * 0.5f - 140f, sh - 115f);
         }
 
         batch.setColor(Color.WHITE);

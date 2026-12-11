@@ -43,9 +43,17 @@ public class SaveData {
     public int totalKills = 0;
     public int pvpWins = 0;
     public int pvpKills = 0;
+    public int bossRushBestWave = 0;
+    public int endlessBestWave = 0;
+    public int defeatedBossMask = 0;
+
+    // Companion Pets (v2.0)
+    public Set<PetType> unlockedPets = new HashSet<>();
+    public PetType equippedPet = null;
 
     // Game Settings
     public float masterVolume = 0.80f;
+    public float musicVolume = 0.65f;
     public float sfxVolume = 0.85f;
     public boolean audioEnabled = true;
     public boolean showDamageNumbers = true;
@@ -112,14 +120,20 @@ public class SaveData {
         for (RaceType rt : unlockedHybridRunes) rMask |= (1 << rt.ordinal());
         sb.append(rMask).append('|');
 
-        sb.append(totalKills).append(',').append(pvpWins).append(',').append(pvpKills).append('|');
+        sb.append(totalKills).append(',').append(pvpWins).append(',').append(pvpKills)
+          .append(',').append(bossRushBestWave).append(',').append(endlessBestWave)
+          .append(',').append(defeatedBossMask).append('|');
 
-        // Settings
+        // Settings + Pets
+        int pMask = 0;
+        for (PetType pt : unlockedPets) pMask |= (1 << pt.ordinal());
         sb.append(masterVolume).append(',').append(sfxVolume).append(',').append(audioEnabled).append(',')
           .append(showDamageNumbers).append(',').append(screenShake).append(',').append(showFps).append(',')
           .append(autoAimAssist).append(',').append(hapticFeedback).append(',').append(highParticles).append(',')
           .append(cameraZoom).append(',').append(joystickScale).append(',')
-          .append(clean(serverHost)).append(',').append(serverPort).append('|');
+          .append(clean(serverHost)).append(',').append(serverPort).append(',')
+          .append(musicVolume).append(',').append(pMask).append(',')
+          .append(equippedPet == null ? -1 : equippedPet.ordinal()).append('|');
 
         // Equipped
         boolean firstEq = true;
@@ -190,6 +204,11 @@ public class SaveData {
                 d.pvpWins = Integer.parseInt(rec[1]);
                 d.pvpKills = Integer.parseInt(rec[2]);
             }
+            if (rec.length >= 6) {
+                d.bossRushBestWave = Integer.parseInt(rec[3]);
+                d.endlessBestWave = Integer.parseInt(rec[4]);
+                d.defeatedBossMask = Integer.parseInt(rec[5]);
+            }
 
             String[] cfg = p[15].split(",");
             if (cfg.length >= 13) {
@@ -206,6 +225,16 @@ public class SaveData {
                 d.joystickScale = Float.parseFloat(cfg[10]);
                 d.serverHost = cfg[11];
                 d.serverPort = Integer.parseInt(cfg[12]);
+            }
+            if (cfg.length >= 16) {
+                d.musicVolume = Float.parseFloat(cfg[13]);
+                int pMask = Integer.parseInt(cfg[14]);
+                d.unlockedPets.clear();
+                for (PetType pt : PetType.values()) {
+                    if ((pMask & (1 << pt.ordinal())) != 0) d.unlockedPets.add(pt);
+                }
+                int eqPet = Integer.parseInt(cfg[15]);
+                d.equippedPet = eqPet >= 0 ? PetType.fromOrdinalSafe(eqPet) : null;
             }
 
             if (p.length > 16 && !p[16].isEmpty()) {

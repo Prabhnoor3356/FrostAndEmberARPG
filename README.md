@@ -1,23 +1,20 @@
-# Frost & Ember: Prequel Arena
+# Frost & Ember: Prequel Arena v2.0
 
-Native Android Action RPG built with **libGDX** (OpenGL ES) + a dedicated Java **Multiplayer Arena Server** (`shared`, `core`, `android`, `server`). Zero external art/audio files or HTML/WebView — all pixel sprites, UI panels, and sound effects are synthesized procedurally in memory.
+Native Android Action RPG built with **libGDX** (OpenGL ES) + a dedicated Java **Multiplayer Arena Server** (`shared`, `core`, `android`, `server`).
 
-## Features
-- **3-Option Starting Menu**: Single Player, Multiplayer, Settings
-- **6 Playable Races**:
-  - **Shark** (*Defence* — high Armor, HP, Shield Block, Tidal slams)
-  - **Warrior** (*Attack* — Battle Rage, Physical & Fire Melee slashes)
-  - **Mage** (*Magic* — strictly **Ice Magic**, Frost Volley, Glacial Lance, Cryo Nova, Blizzard)
-  - **Vampire** (*Life Steal* — Blood Siphon, Crimson Fang, Frost-Blood arts)
-  - **Rabbit** (*Speed* — Flash Step, Rapid Flurry, Cyclone Kick, Hyper Overdrive)
-  - **Angel** (*Flying / Recovery* — glides safely over floor spikes & lava hazards, HP/Mana regen, Grace Revive)
-- **Hybrid Rune Fusion & Race Skill Trees**: Upgrade 4 Active Skills + 3 Passives per race, allocate Stat Points, and unlock/fuse any secondary Race Soul Rune (15 prestige Hybrid titles).
-- **8 Equipment Slots & Set Bonuses**: Weapon, Shield, Helmet, Chestplate, Leggings, Boots, Trinket, Gear across 6 Rarity tiers + 2pc/3pc Set Bonuses + Blacksmith `+1..+10` upgrades using **Blue Gems**.
-- **Single Player (Town Hub & 12 Story Levels)**: Walkable Town Hub (Forge, Rune Altar, Gem Shop, Training Dummy, Story Portal) + 12 escalating dungeons across 4 biomes with telegraphed Boss AoEs.
-- **Online Multiplayer PvP (30s Random Weapon Drops)**: Authoritative `ArenaServer` generating random seeded arena maps, spawning random non-gun Weapon/Shield drops every 30 seconds, plus AI bot backfill and 1-tap Host Local/LAN Server from Android.
+## What's New in v2.0
+- **1,186 UHD Assets (`234 MB` Signed APK)**:
+  - `768×768` UHD Race, 12-Boss, and Companion Pet Portraits
+  - `384×384` / `512×512` 8-frame animated Race sprites, 12 unique Story Bosses, 8 enemy archetypes, 128 weapon/shield variants, 160 armor/trinket/gear visuals, and 32 8-frame skill/ultimate VFX
+  - `8` streamed 44.1 kHz stereo WAV soundtracks + `64` stereo combat SFX
+  - Bounded LRU GPU texture streaming (`HdAssetRegistry`) for smooth 60fps performance without OOM
+- **3-Hit Combo Finishers & Race Awakening Ultimates**: Build Awakening Gauge (`0–100%`) to unleash *Abyssal Maelstrom*, *Inferno Cataclysm*, *Absolute Permafrost*, *Blood Eclipse*, *Phantom Blitz*, or *Seraphic Judgment*.
+- **6 Companion Pets & Blacksmith Enchanting**: Unlock and battle alongside *Frost Wisp*, *Ember Imp*, *Mini Shark*, *Blood Bat*, *Star Bunny*, or *Mini Cherub*, and enchant weapons with *Frostbite*, *Hellfire*, *Vampiric*, *Tempest*, *Fortress*, or *Arcane*.
+- **New Modes**: **Boss Rush** (all 12 unique bosses back-to-back) & **Endless Abyss** alongside the **12-Level Story Campaign** and **Online 30s-Drop PvP Arena** (now with killstreak announcements!).
+- **Android Crash Diagnostics & Font Fix**: Internal `assets/fonts/` font loading (`Gdx.files.internal`), `extractNativeLibs="true"`, `largeHeap="true"`, and on-screen fatal error reporter in `AndroidLauncher`.
 
 ## Build & Run
-- **Build Signed Android APK & Server JAR**:
+- **Generate UHD Assets & Build Signed APK + Server JAR**:
   ```bash
   ./scripts/build_apk.sh
   ```

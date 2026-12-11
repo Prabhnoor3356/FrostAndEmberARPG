@@ -106,15 +106,28 @@ public final class CombatBalance {
             s.maxHp += item.getEffectiveHp();
             s.maxMana += item.getEffectiveMana();
             s.moveSpeed += item.moveSpeedPct * 1.6f;
-            s.lifesteal += item.lifestealPct * 0.01f;
+            s.lifesteal += (item.lifestealPct + item.enchant.lifestealPct) * 0.01f;
             s.recovery += item.recoveryPerSec;
-            s.critChance += item.critPct * 0.01f;
-            s.blockMitigation += item.blockPct * 0.005f;
-            s.attackSpeed += item.attackSpeedPct * 0.01f;
-            s.cooldownHaste += item.cooldownHastePct * 0.01f;
+            s.critChance += (item.critPct + item.enchant.critPct) * 0.01f;
+            s.blockMitigation += (item.blockPct + (item.enchant == EnchantType.FORTRESS ? 10f : 0f)) * 0.005f;
+            s.attackSpeed += (item.attackSpeedPct + (item.enchant == EnchantType.TEMPEST ? 15f : 0f)) * 0.01f;
+            s.cooldownHaste += (item.cooldownHastePct + (item.enchant == EnchantType.ARCANE ? 15f : 0f)) * 0.01f;
+            if (item.enchant == EnchantType.TEMPEST) s.moveSpeed += 20f;
 
             if (item.setBonus != null && item.setBonus != SetBonus.NONE) {
                 s.setCounts.put(item.setBonus, s.setCounts.getOrDefault(item.setBonus, 0) + 1);
+            }
+        }
+
+        // Apply Companion Pet passive bonus
+        if (save.equippedPet != null) {
+            switch (save.equippedPet) {
+                case FROST_WISP: s.magic += 12f; break;
+                case EMBER_IMP: s.attack += 12f; break;
+                case MINI_SHARK: s.defense += 16f; break;
+                case BLOOD_BAT: s.lifesteal += 0.04f; break;
+                case STAR_BUNNY: s.moveSpeed += 22f; s.attackSpeed += 0.12f; break;
+                case MINI_CHERUB: s.recovery += 5f; break;
             }
         }
 

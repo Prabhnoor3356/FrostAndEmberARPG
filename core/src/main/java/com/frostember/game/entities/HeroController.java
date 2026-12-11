@@ -49,6 +49,15 @@ public class HeroController {
     public int comboCount = 0;
     public float comboResetTimer = 0f;
 
+    // v2.0 Combo chain, Awakening Ultimate, Hit-Stop & Companion Pet state
+    public int comboStep = 0;
+    public float comboChainTimer = 0f;
+    public float attackAnimTimer = 0f;
+    public float awakeningCharge = 45f; // 0..100
+    public float awakeningActiveTimer = 0f;
+    public float hitStopTimer = 0f;
+    public float petX, petY, petAttackTimer = 1.5f;
+
     public HeroController(SaveData save) {
         recomputeFromSave(save, true);
     }
@@ -116,6 +125,13 @@ public class HeroController {
         if (aegisBuffTimer > 0f) aegisBuffTimer -= dt;
         if (feastBuffTimer > 0f) feastBuffTimer -= dt;
         if (stormhareCritReady > 0f) stormhareCritReady -= dt;
+        if (attackAnimTimer > 0f) attackAnimTimer -= dt;
+        if (awakeningActiveTimer > 0f) awakeningActiveTimer -= dt;
+        if (hitStopTimer > 0f) hitStopTimer -= dt;
+        if (comboChainTimer > 0f) {
+            comboChainTimer -= dt;
+            if (comboChainTimer <= 0f) comboStep = 0;
+        }
         if (comboResetTimer > 0f) {
             comboResetTimer -= dt;
             if (comboResetTimer <= 0f) comboCount = 0;
@@ -243,6 +259,18 @@ public class HeroController {
             }
         }
         return dmg;
+    }
+
+    public void addAwakening(float amount) {
+        awakeningCharge = Math.min(100f, awakeningCharge + amount);
+    }
+
+    public boolean canUseUltimate() {
+        return awakeningCharge >= 100f;
+    }
+
+    public GearItem getActiveWeaponItem(SaveData save) {
+        return save.equipped.get(GearSlot.WEAPON);
     }
 
     public WeaponArchetype getActiveWeapon(SaveData save) {

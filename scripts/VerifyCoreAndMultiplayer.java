@@ -61,7 +61,10 @@ public class VerifyCoreAndMultiplayer {
         SaveData save = new SaveData();
         save.selectedRace = RaceType.WARRIOR;
         save.hybridRune = RaceType.MAGE;
+        save.unlockedPets.add(PetType.FROST_WISP);
+        save.equippedPet = PetType.FROST_WISP;
         GearGenerator.populateStarterLoadout(save);
+        save.equipped.get(GearSlot.WEAPON).enchant = EnchantType.HELLFIRE;
         assertTrue(save.equipped.size() == 8, "Expected all 8 gear slots populated");
         Random rng = new Random(77);
         for (int i = 0; i < 40; i++) {
@@ -72,6 +75,8 @@ public class VerifyCoreAndMultiplayer {
         SaveData restored = SaveData.deserialize(serialized);
         assertTrue(restored.equipped.size() == 8, "SaveData roundtrip lost gear");
         assertTrue(restored.hybridRune == RaceType.MAGE, "SaveData roundtrip lost hybrid rune");
+        assertTrue(restored.equippedPet == PetType.FROST_WISP, "SaveData roundtrip lost pet");
+        assertTrue(restored.equipped.get(GearSlot.WEAPON).enchant == EnchantType.HELLFIRE, "SaveData roundtrip lost enchant");
 
         // 3. Verify 12 Story Levels & Dungeon Connectivity
         assertTrue(StoryCampaignData.getLevelCount() == 12, "Expected 12 story levels");

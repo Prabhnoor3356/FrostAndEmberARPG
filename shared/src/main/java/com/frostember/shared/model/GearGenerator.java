@@ -150,6 +150,13 @@ public final class GearGenerator {
         g.setBonus = set;
         g.itemLevel = Math.max(1, itemLevel);
         g.upgradeLevel = 0;
+        g.visualVariant = (slot == GearSlot.WEAPON || slot == GearSlot.SHIELD)
+            ? Math.min(7, rarity.ordinal() + rng.nextInt(3))
+            : rng.nextInt(24);
+        if ((slot == GearSlot.WEAPON || slot == GearSlot.SHIELD) && rarity.ordinal() >= Rarity.EPIC.ordinal()) {
+            EnchantType[] ench = EnchantType.values();
+            g.enchant = ench[1 + rng.nextInt(ench.length - 1)];
+        }
 
         String prefix;
         if (rarity.ordinal() >= Rarity.LEGENDARY.ordinal()) {

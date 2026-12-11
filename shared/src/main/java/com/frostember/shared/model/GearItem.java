@@ -14,6 +14,8 @@ public class GearItem {
     public WeaponArchetype archetype;
     public int itemLevel;
     public int upgradeLevel; // +0 .. +10 in Blacksmith Forge
+    public int visualVariant = 0;
+    public EnchantType enchant = EnchantType.NONE;
 
     // Rolled stats
     public float attack;
@@ -53,11 +55,11 @@ public class GearItem {
         return rarity.salvageBlueGems + upgradeLevel * 6 + itemLevel * 2;
     }
 
-    public float getEffectiveAttack() { return attack * forgeMultiplier(); }
-    public float getEffectiveMagic() { return magic * forgeMultiplier(); }
-    public float getEffectiveDefense() { return defense * forgeMultiplier(); }
+    public float getEffectiveAttack() { return attack * forgeMultiplier() * (1f + enchant.atkPct * 0.01f); }
+    public float getEffectiveMagic() { return magic * forgeMultiplier() * (1f + enchant.magPct * 0.01f); }
+    public float getEffectiveDefense() { return defense * forgeMultiplier() * (1f + enchant.defPct * 0.01f); }
     public float getEffectiveHp() { return maxHp * forgeMultiplier(); }
-    public float getEffectiveMana() { return maxMana * forgeMultiplier(); }
+    public float getEffectiveMana() { return maxMana * forgeMultiplier() + (enchant == EnchantType.ARCANE ? 40f : 0f); }
 
     public int getPowerScore() {
         float m = forgeMultiplier();
@@ -69,7 +71,8 @@ public class GearItem {
     }
 
     public String getDisplayName() {
-        return upgradeLevel > 0 ? name + " +" + upgradeLevel : name;
+        String prefix = (enchant != null && enchant != EnchantType.NONE) ? ("[" + enchant.title + "] ") : "";
+        return upgradeLevel > 0 ? prefix + name + " +" + upgradeLevel : prefix + name;
     }
 
     public String getStatsSummary() {
@@ -106,7 +109,9 @@ public class GearItem {
             String.valueOf(upgradeLevel),
             fmt(attack), fmt(magic), fmt(defense), fmt(maxHp), fmt(maxMana),
             fmt(moveSpeedPct), fmt(lifestealPct), fmt(recoveryPerSec),
-            fmt(critPct), fmt(blockPct), fmt(attackSpeedPct), fmt(cooldownHastePct)
+            fmt(critPct), fmt(blockPct), fmt(attackSpeedPct), fmt(cooldownHastePct),
+            String.valueOf(visualVariant),
+            String.valueOf(enchant != null ? enchant.ordinal() : 0)
         );
     }
 
@@ -136,6 +141,10 @@ public class GearItem {
         g.blockPct = parseFloat(p[18], 0f);
         g.attackSpeedPct = parseFloat(p[19], 0f);
         g.cooldownHastePct = parseFloat(p[20], 0f);
+        if (p.length >= 23) {
+            g.visualVariant = parseInt(p[21], 0);
+            g.enchant = EnchantType.fromOrdinalSafe(parseInt(p[22], 0));
+        }
         return g;
     }
 

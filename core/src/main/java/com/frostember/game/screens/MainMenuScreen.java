@@ -64,8 +64,8 @@ public class MainMenuScreen extends ScreenAdapter {
 
         // Header Banner
         Table header = new Table();
-        header.add(UiHelper.label(skin, "FROST & EMBER: PREQUEL ARENA", "large", 0x38BDF8FF)).row();
-        header.add(UiHelper.label(skin, "6 Races  |  Ice Magic & Fire Melee  |  12-Level Story & Online 30s-Drop PvP", "small", 0xFACC15FF)).padTop(4f);
+        header.add(UiHelper.label(skin, "FROST & EMBER: PREQUEL ARENA v2.0", "large", 0x38BDF8FF)).row();
+        header.add(UiHelper.label(skin, "6 Races  |  1,180+ UHD Assets  |  Ice Magic & Fire Melee  |  Story, Boss Rush & 30s-Drop PvP", "small", 0xFACC15FF)).padTop(4f);
         root.add(header).colspan(2).padBottom(18f).row();
 
         // Left column: 3 Core Menu Options + Hero Summary
@@ -143,7 +143,7 @@ public class MainMenuScreen extends ScreenAdapter {
         previewBox.setBackground(skin.getDrawable("panel-dark"));
         previewBox.pad(14f);
 
-        imgRacePreview = new Image(new TextureRegionDrawable(game.sprites.raceSprites.get(game.save.selectedRace)));
+        imgRacePreview = new Image(new TextureRegionDrawable(game.hdAssets.getRacePortrait(game.save.selectedRace)));
         lblRaceTitle = UiHelper.label(skin, "", "large", 0xFFFFFFFF);
         lblRaceSpec = UiHelper.label(skin, "", "default", 0x38BDF8FF);
         lblRaceDesc = UiHelper.label(skin, "", "small", 0xCBD5E1FF);
@@ -168,7 +168,7 @@ public class MainMenuScreen extends ScreenAdapter {
 
     private void refreshRaceCard() {
         RaceType r = game.save.selectedRace;
-        imgRacePreview.setDrawable(new TextureRegionDrawable(game.sprites.raceSprites.get(r)));
+        imgRacePreview.setDrawable(new TextureRegionDrawable(game.hdAssets.getRacePortrait(r)));
         String hyb = (game.save.hybridRune != null && game.save.hybridRune != r)
             ? " + " + game.save.hybridRune.displayName + " (" + RaceType.getHybridTitle(r, game.save.hybridRune) + ")"
             : "";
@@ -194,6 +194,7 @@ public class MainMenuScreen extends ScreenAdapter {
     @Override
     public void show() {
         Gdx.input.setInputProcessor(stage);
+        game.hdAssets.playMusic("bgm_menu");
     }
 
     @Override

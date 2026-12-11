@@ -74,6 +74,10 @@ public class SettingsScreen extends ScreenAdapter {
             s.masterVolume = v;
             game.applyAudioSettings();
         });
+        addSliderRow(left, "Music Volume", 0f, 1f, 0.05f, s.musicVolume, v -> {
+            s.musicVolume = v;
+            game.applyAudioSettings();
+        });
         addSliderRow(left, "SFX Volume", 0f, 1f, 0.05f, s.sfxVolume, v -> {
             s.sfxVolume = v;
             game.applyAudioSettings();

@@ -30,13 +30,18 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Full 12-level Story Mode Dungeon crawler with procedural connected rooms,
- * wave encounters, shrines, chests, Boss telegraphed AoEs, loot drops, and minimap.
+ * v2.0 UHD Dungeon Screen supporting:
+ * - 12-Level Story Campaign across 4 biomes with 12 unique UHD Bosses
+ * - Boss Rush Mode (all 12 Story Bosses back-to-back)
+ * - Endless Abyss Survival Mode (infinite scaling waves)
  */
 public class DungeonScreen extends ScreenAdapter {
+    public enum GameMode { STORY, BOSS_RUSH, ENDLESS_ABYSS }
+
     private static final float TILE = Protocol.TILE_SIZE;
 
     private final FrostEmberGame game;
+    private final GameMode mode;
     private final StoryCampaignData.LevelConfig levelCfg;
     private final DungeonMap map;
     private final OrthographicCamera worldCam;
@@ -55,17 +60,27 @@ public class DungeonScreen extends ScreenAdapter {
     private GameEntities.EnemyEntity activeBoss = null;
     private GameEntities.ShrineEntity nearInteractable = null;
 
+    private int rushOrEndlessWave = 1;
+    private float nextWaveDelay = 0f;
+    private int currentBossId = 1;
+    private float bossBannerTimer = 0f;
+
     private boolean stageEnded = false;
-    private boolean victory = false;
     private boolean paused = false;
     private float animTime = 0f;
     private int gemsEarnedThisRun = 0;
     private int killsThisRun = 0;
 
     public DungeonScreen(FrostEmberGame game, int levelNumber) {
+        this(game, levelNumber, GameMode.STORY);
+    }
+
+    public DungeonScreen(FrostEmberGame game, int levelNumber, GameMode mode) {
         this.game = game;
+        this.mode = mode;
+        this.currentBossId = levelNumber;
         this.levelCfg = StoryCampaignData.getLevel(levelNumber);
-        this.map = new DungeonMap(levelNumber, System.nanoTime());
+        this.map = new DungeonMap(mode == GameMode.STORY ? levelNumber : 1, System.nanoTime());
         this.worldCam = new OrthographicCamera();
         this.worldViewport = new ExtendViewport(960f / game.save.cameraZoom, 560f / game.save.cameraZoom, worldCam);
         this.hero = new HeroController(game.save);
@@ -74,7 +89,20 @@ public class DungeonScreen extends ScreenAdapter {
         this.fx = new CombatFxHelper(game);
         this.inspectModal = new HeroInspectModal(game, () -> hero.recomputeFromSave(game.save, false));
 
-        populateShrinesAndChests();
+        if (mode == GameMode.STORY) {
+            populateShrinesAndChests();
+        } else {
+            // In Boss Rush / Endless Abyss, fight inside a big open Boss room arena directly!
+            this.hero.x = map.bossRoom.centerWorldX();
+            this.hero.y = map.bossRoom.centerWorldY() - 120f;
+            this.activeCombatRoom = map.bossRoom;
+            map.bossRoom.entered = true;
+            shrines.add(new GameEntities.ShrineEntity(
+                GameEntities.ShrineEntity.Kind.HEAL_FOUNTAIN,
+                map.bossRoom.centerWorldX() - 180f, map.bossRoom.centerWorldY()
+            ));
+            spawnArenaModeWave();
+        }
 
         this.hud = new VirtualControlsHud(game, new VirtualControlsHud.ActionCallback() {
             @Override public void onSkillPressed(int slot) {
@@ -82,27 +110,85 @@ public class DungeonScreen extends ScreenAdapter {
                     fx.performHeroSkill(slot, hero, game.save, enemies, DungeonScreen.this::onHeroHitEnemy);
                 }
             }
+            @Override public void onUltimatePressed() {
+                if (!paused && !stageEnded && hero.canUseUltimate()) {
+                    fx.performHeroUltimate(hero, game.save, enemies, DungeonScreen.this::onHeroHitEnemy);
+                }
+            }
             @Override public void onDashPressed() {
                 if (!paused && !stageEnded && hero.tryDash(hud.moveX, hud.moveY, game.save)) {
                     game.audio.play(ProceduralAudio.Sfx.DASH);
-                    fx.spawnParticles(hero.x, hero.y, 10, 0x38BDF8FF, 120f, 5f);
+                    fx.spawnHdVfx(29, hero.x, hero.y, 110f, 0f, 0.25f, 0x38BDF8FF);
                 }
             }
             @Override public void onInteractPressed() {
                 interactWithNearby();
             }
             @Override public void onOpenBag() {
-                if (activeCombatRoom == null) inspectModal.show(hud.stage, HeroInspectModal.Tab.GEAR);
+                if (mode == GameMode.STORY && activeCombatRoom == null) inspectModal.show(hud.stage, HeroInspectModal.Tab.GEAR);
             }
             @Override public void onOpenSkills() {
-                if (activeCombatRoom == null) inspectModal.show(hud.stage, HeroInspectModal.Tab.SKILLS);
+                if (mode == GameMode.STORY && activeCombatRoom == null) inspectModal.show(hud.stage, HeroInspectModal.Tab.SKILLS);
             }
             @Override public void onPauseOrMenu() {
                 showPauseModal();
             }
         });
-        hud.setStageInfo(levelCfg.title + "  |  Boss: " + levelCfg.bossName);
-        map.revealAroundWorld(hero.x, hero.y, 9);
+
+        updateStageHeader();
+        map.revealAroundWorld(hero.x, hero.y, 11);
+    }
+
+    private void updateStageHeader() {
+        if (mode == GameMode.BOSS_RUSH) {
+            StoryCampaignData.LevelConfig bcfg = StoryCampaignData.getLevel(rushOrEndlessWave);
+            hud.setStageInfo("BOSS RUSH  |  Boss " + rushOrEndlessWave + "/12: " + bcfg.bossName);
+        } else if (mode == GameMode.ENDLESS_ABYSS) {
+            hud.setStageInfo("ENDLESS ABYSS  |  Wave " + rushOrEndlessWave + "  |  Slain: " + killsThisRun);
+        } else {
+            hud.setStageInfo(levelCfg.title + "  |  Boss: " + levelCfg.bossName);
+        }
+    }
+
+    private void spawnArenaModeWave() {
+        if (mode == GameMode.BOSS_RUSH) {
+            StoryCampaignData.LevelConfig bcfg = StoryCampaignData.getLevel(rushOrEndlessWave);
+            currentBossId = rushOrEndlessWave;
+            game.audio.play(ProceduralAudio.Sfx.BOSS_ROAR);
+            game.hdAssets.playMusic("bgm_boss");
+            GameEntities.EnemyEntity boss = new GameEntities.EnemyEntity(
+                GameEntities.EnemyKind.BOSS, bcfg.bossName,
+                map.bossRoom.centerWorldX(), map.bossRoom.centerWorldY() + 90f,
+                bcfg.difficultyScale * 0.92f, true
+            );
+            enemies.add(boss);
+            activeBoss = boss;
+            bossBannerTimer = 3.0f;
+            updateStageHeader();
+        } else {
+            float scale = 1.0f + (rushOrEndlessWave - 1) * 0.35f;
+            int count = 4 + Math.min(10, rushOrEndlessWave);
+            for (int i = 0; i < count; i++) {
+                float ex = map.bossRoom.centerWorldX() + (rng.nextFloat() - 0.5f) * 320f;
+                float ey = map.bossRoom.centerWorldY() + (rng.nextFloat() - 0.5f) * 240f;
+                GameEntities.EnemyKind kind = GameEntities.EnemyKind.values()[rng.nextInt(4)];
+                enemies.add(new GameEntities.EnemyEntity(kind, "Abyssal " + kind.name(), ex, ey, scale, false));
+            }
+            if (rushOrEndlessWave % 3 == 0) {
+                currentBossId = 1 + ((rushOrEndlessWave / 3 - 1) % 12);
+                StoryCampaignData.LevelConfig bcfg = StoryCampaignData.getLevel(currentBossId);
+                GameEntities.EnemyEntity boss = new GameEntities.EnemyEntity(
+                    GameEntities.EnemyKind.BOSS, bcfg.bossName,
+                    map.bossRoom.centerWorldX(), map.bossRoom.centerWorldY() + 100f,
+                    scale * 1.15f, true
+                );
+                enemies.add(boss);
+                activeBoss = boss;
+                bossBannerTimer = 2.6f;
+                game.hdAssets.playMusic("bgm_boss");
+            }
+            updateStageHeader();
+        }
     }
 
     private void populateShrinesAndChests() {
@@ -136,7 +222,7 @@ public class DungeonScreen extends ScreenAdapter {
             fx.addFloatingText("SHRINE BLESSING!", hero.x, hero.y + 30f, 0x38BDF8FF, 1.3f);
         } else if (nearInteractable.kind == GameEntities.ShrineEntity.Kind.TREASURE_CHEST) {
             game.audio.play(ProceduralAudio.Sfx.PICKUP_GEM);
-            int gems = 18 + levelCfg.levelNumber * 5;
+            int gems = 22 + levelCfg.levelNumber * 6;
             floorLoot.add(GameEntities.FloorLootEntity.gems(nearInteractable.x - 20f, nearInteractable.y - 16f, gems));
             GearItem gear = GearGenerator.generateLoot(rng, Math.max(1, levelCfg.levelNumber), levelCfg.guaranteedMinDrop);
             floorLoot.add(GameEntities.FloorLootEntity.gear(-1, nearInteractable.x + 22f, nearInteractable.y - 16f, gear));
@@ -148,13 +234,16 @@ public class DungeonScreen extends ScreenAdapter {
     private void spawnRoomWave(DungeonMap.Room r) {
         r.waveSpawned = true;
         if (r.type == DungeonMap.RoomType.BOSS) {
+            currentBossId = levelCfg.levelNumber;
             game.audio.play(ProceduralAudio.Sfx.BOSS_ROAR);
+            game.hdAssets.playMusic("bgm_boss");
             GameEntities.EnemyEntity boss = new GameEntities.EnemyEntity(
                 GameEntities.EnemyKind.BOSS, levelCfg.bossName,
                 r.centerWorldX(), r.centerWorldY(), levelCfg.difficultyScale, true
             );
             enemies.add(boss);
             activeBoss = boss;
+            bossBannerTimer = 3.2f;
             fx.addFloatingText("BOSS: " + levelCfg.bossName.toUpperCase() + "!", boss.x, boss.y + 52f, 0xFB7185FF, 1.4f);
             return;
         }
@@ -189,8 +278,8 @@ public class DungeonScreen extends ScreenAdapter {
         en.hitFlashTimer = 0.14f;
         en.knockVx += (float) Math.cos(knockAngle) * knockForce;
         en.knockVy += (float) Math.sin(knockAngle) * knockForce;
+        hero.addAwakening(3.5f);
 
-        // Status effects
         if (el == ElementType.ICE_MAGIC || applyChill) {
             float chillDur = hero.stats.hasSet2(SetBonus.GLACIAL_MONARCH) ? 3.8f : 2.6f;
             en.chillTimer = Math.max(en.chillTimer, chillDur);
@@ -206,7 +295,6 @@ public class DungeonScreen extends ScreenAdapter {
             en.burnDps = Math.max(4f, dmg * burnMult);
         }
 
-        // Lifesteal + Warrior Rage stacks
         float ls = hero.getEffectiveLifesteal();
         if (ls > 0f) {
             hero.healWithOverhealShield(Math.min(hero.maxHp * 0.12f, dmg * ls));
@@ -215,7 +303,6 @@ public class DungeonScreen extends ScreenAdapter {
             hero.rageStacks = Math.min(5f, hero.rageStacks + 1f);
         }
 
-        // Glacial Monarch 3pc: Ice crits fire extra homing splinters
         if (crit && el == ElementType.ICE_MAGIC && hero.stats.hasSet3(SetBonus.GLACIAL_MONARCH)) {
             for (int i = 0; i < 3; i++) {
                 float a = knockAngle + (i - 1) * 0.45f;
@@ -249,11 +336,11 @@ public class DungeonScreen extends ScreenAdapter {
         en.alive = false;
         killsThisRun++;
         game.save.totalKills++;
-        fx.spawnParticles(en.x, en.y, en.kind == GameEntities.EnemyKind.BOSS ? 36 : 14, 0x38BDF8FF, 190f, 6f);
+        hero.addAwakening(en.kind == GameEntities.EnemyKind.BOSS ? 45f : 10f);
+        fx.spawnHdVfx(en.kind == GameEntities.EnemyKind.BOSS ? 26 : 22, en.x, en.y, en.kind == GameEntities.EnemyKind.BOSS ? 190f : 96f, 0f, 0.36f, 0x38BDF8FF);
 
-        // Emberforged Vanguard 3pc explosion on burning kill
         if (en.burnTimer > 0f && hero.stats.hasSet3(SetBonus.EMBERFORGED_VANGUARD)) {
-            fx.spawnParticles(en.x, en.y, 18, 0xFF7030FF, 220f, 7f);
+            fx.spawnHdVfx(25, en.x, en.y, 170f, 0f, 0.36f, 0xFF7030FF);
             for (GameEntities.EnemyEntity other : enemies) {
                 if (other.alive && Math.hypot(other.x - en.x, other.y - en.y) <= 110f) {
                     other.hp -= hero.getEffectiveAttack() * 1.1f;
@@ -262,8 +349,7 @@ public class DungeonScreen extends ScreenAdapter {
             }
         }
 
-        // XP + Drops
-        boolean lvlUp = game.save.addXp(en.kind == GameEntities.EnemyKind.BOSS ? levelCfg.xpReward : 18 + levelCfg.levelNumber * 5);
+        boolean lvlUp = game.save.addXp(en.kind == GameEntities.EnemyKind.BOSS ? levelCfg.xpReward : 22 + rushOrEndlessWave * 8);
         if (lvlUp) {
             hero.recomputeFromSave(game.save, true);
             game.audio.play(ProceduralAudio.Sfx.LEVEL_UP);
@@ -271,36 +357,60 @@ public class DungeonScreen extends ScreenAdapter {
         }
 
         int gemDrop = en.kind == GameEntities.EnemyKind.BOSS
-            ? levelCfg.blueGemReward
-            : (2 + rng.nextInt(4) + (hero.comboCount >= 5 ? 2 : 0));
+            ? (mode == GameMode.STORY ? levelCfg.blueGemReward : 45 + rushOrEndlessWave * 15)
+            : (3 + rng.nextInt(5) + (hero.comboCount >= 5 ? 3 : 0));
         floorLoot.add(GameEntities.FloorLootEntity.gems(en.x, en.y, gemDrop));
 
-        if (en.kind == GameEntities.EnemyKind.BOSS || rng.nextFloat() < 0.34f) {
-            Rarity minR = en.kind == GameEntities.EnemyKind.BOSS ? levelCfg.guaranteedMinDrop : Rarity.COMMON;
-            GearItem gi = GearGenerator.generateLoot(rng, levelCfg.levelNumber, minR);
+        if (en.kind == GameEntities.EnemyKind.BOSS || rng.nextFloat() < 0.38f) {
+            Rarity minR = en.kind == GameEntities.EnemyKind.BOSS ? Rarity.RARE : Rarity.COMMON;
+            int itemLvl = mode == GameMode.STORY ? levelCfg.levelNumber : Math.max(1, rushOrEndlessWave + 2);
+            GearItem gi = GearGenerator.generateLoot(rng, itemLvl, minR);
             floorLoot.add(GameEntities.FloorLootEntity.gear(-1, en.x + 18f, en.y, gi));
         }
 
         if (en == activeBoss) {
             activeBoss = null;
-            shrines.add(new GameEntities.ShrineEntity(
-                GameEntities.ShrineEntity.Kind.EXIT_PORTAL,
-                map.bossRoom.centerWorldX(), map.bossRoom.centerWorldY()
-            ));
-            fx.addFloatingText("PORTAL OPENED!", map.bossRoom.centerWorldX(), map.bossRoom.centerWorldY() + 40f, 0x4ADE80FF, 1.4f);
+            game.save.defeatedBossMask |= (1 << (Math.max(1, currentBossId) - 1));
+            if (mode == GameMode.STORY) {
+                shrines.add(new GameEntities.ShrineEntity(
+                    GameEntities.ShrineEntity.Kind.EXIT_PORTAL,
+                    map.bossRoom.centerWorldX(), map.bossRoom.centerWorldY()
+                ));
+                fx.addFloatingText("PORTAL OPENED!", map.bossRoom.centerWorldX(), map.bossRoom.centerWorldY() + 40f, 0x4ADE80FF, 1.4f);
+            }
         }
     }
 
     @Override
     public void show() {
         Gdx.input.setInputProcessor(hud.stage);
+        playBiomeMusic();
+    }
+
+    private void playBiomeMusic() {
+        if (activeBoss != null) {
+            game.hdAssets.playMusic("bgm_boss");
+            return;
+        }
+        switch (levelCfg.biome) {
+            case SUNKEN_VAULT: game.hdAssets.playMusic("bgm_vault"); break;
+            case CRIMSON_CRYPT: game.hdAssets.playMusic("bgm_crypt"); break;
+            case EMBER_CITADEL: game.hdAssets.playMusic("bgm_ember"); break;
+            case FROST_RUINS: default: game.hdAssets.playMusic("bgm_frost"); break;
+        }
     }
 
     @Override
     public void render(float dt) {
         animTime += dt;
+        if (bossBannerTimer > 0f) bossBannerTimer -= dt;
         if (!paused && !stageEnded) {
-            tickGameplay(dt);
+            if (hero.hitStopTimer > 0f) {
+                hero.hitStopTimer -= dt;
+                hud.update(dt, hero, game.save);
+            } else {
+                tickGameplay(dt);
+            }
         } else {
             hud.stage.act(dt);
         }
@@ -315,20 +425,20 @@ public class DungeonScreen extends ScreenAdapter {
 
         renderWorld();
         hud.render();
-        renderMinimap();
+        renderMinimapAndBossBanner();
     }
 
     private void tickGameplay(float dt) {
         hud.update(dt, hero, game.save);
         hero.updateTimers(dt);
+        fx.updatePetCompanion(dt, hero, game.save, enemies, this::onHeroHitEnemy);
 
-        // Seraphic Gale 3pc periodic heal & chill pulse
         if (hero.stats.hasSet3(SetBonus.SERAPHIC_GALE)) {
             hero.seraphPulseTimer += dt;
             if (hero.seraphPulseTimer >= 4.0f) {
                 hero.seraphPulseTimer = 0f;
                 hero.healWithOverhealShield(hero.maxHp * 0.06f);
-                fx.spawnParticles(hero.x, hero.y, 12, 0xFDE047FF, 130f, 5f);
+                fx.spawnHdVfx(18, hero.x, hero.y, 170f, 0f, 0.38f, 0xFDE047FF);
                 for (GameEntities.EnemyEntity e : enemies) {
                     if (e.alive && Math.hypot(e.x - hero.x, e.y - hero.y) < 140f) {
                         e.chillTimer = 2.0f;
@@ -337,7 +447,6 @@ public class DungeonScreen extends ScreenAdapter {
             }
         }
 
-        // Movement + collision
         float spd = hero.dashTimer > 0f ? hero.getEffectiveMoveSpeed() * 2.85f : hero.getEffectiveMoveSpeed();
         float vx = hero.dashTimer > 0f ? hero.dashDirX * spd : hud.moveX * spd;
         float vy = hero.dashTimer > 0f ? hero.dashDirY * spd : hud.moveY * spd;
@@ -348,7 +457,6 @@ public class DungeonScreen extends ScreenAdapter {
 
         map.revealAroundWorld(hero.x, hero.y, 9);
 
-        // Floor hazard check (Angel & Angel-hybrid fly cleanly over spikes!)
         int tile = map.tileAtWorld(hero.x, hero.y);
         if (tile == DungeonMap.HAZARD_SPIKE && !hero.stats.canFly) {
             hero.hazardTickTimer += dt;
@@ -359,7 +467,6 @@ public class DungeonScreen extends ScreenAdapter {
             }
         }
 
-        // Aim (Auto-aim nearest enemy unless manually dragging)
         if (hud.aimDragging) {
             hero.aimAngle = hud.manualAimAngle;
         } else if (game.save.autoAimAssist && !enemies.isEmpty()) {
@@ -383,22 +490,18 @@ public class DungeonScreen extends ScreenAdapter {
             fx.performHeroBasicAttack(hero, game.save, enemies, this::onHeroHitEnemy);
         }
 
-        // Room encounter trigger
-        if (activeCombatRoom == null) {
-            for (DungeonMap.Room r : map.rooms) {
-                if (!r.cleared && r.containsWorld(hero.x, hero.y)) {
-                    activeCombatRoom = r;
-                    r.entered = true;
-                    spawnRoomWave(r);
-                    break;
+        // Wave progression across Story / Boss Rush / Endless Abyss
+        if (mode == GameMode.STORY) {
+            if (activeCombatRoom == null) {
+                for (DungeonMap.Room r : map.rooms) {
+                    if (!r.cleared && r.containsWorld(hero.x, hero.y)) {
+                        activeCombatRoom = r;
+                        r.entered = true;
+                        spawnRoomWave(r);
+                        break;
+                    }
                 }
-            }
-        } else {
-            boolean anyAlive = false;
-            for (GameEntities.EnemyEntity e : enemies) {
-                if (e.alive) { anyAlive = true; break; }
-            }
-            if (!anyAlive) {
+            } else if (!hasAliveEnemies()) {
                 activeCombatRoom.waveIndex++;
                 if (activeCombatRoom.waveIndex < activeCombatRoom.maxWaves) {
                     spawnRoomWave(activeCombatRoom);
@@ -406,6 +509,29 @@ public class DungeonScreen extends ScreenAdapter {
                     activeCombatRoom.cleared = true;
                     floorLoot.add(GameEntities.FloorLootEntity.gems(activeCombatRoom.centerWorldX(), activeCombatRoom.centerWorldY(), 8 + levelCfg.levelNumber * 2));
                     activeCombatRoom = null;
+                }
+            }
+        } else {
+            if (!hasAliveEnemies()) {
+                if (mode == GameMode.BOSS_RUSH && rushOrEndlessWave >= 12) {
+                    game.save.bossRushBestWave = 12;
+                    finishStage(true);
+                } else {
+                    if (nextWaveDelay <= 0f) {
+                        nextWaveDelay = 2.5f;
+                        if (mode == GameMode.BOSS_RUSH) {
+                            game.save.bossRushBestWave = Math.max(game.save.bossRushBestWave, rushOrEndlessWave);
+                        } else {
+                            game.save.endlessBestWave = Math.max(game.save.endlessBestWave, rushOrEndlessWave);
+                        }
+                        fx.addFloatingText("WAVE CLEARED! NEXT INBOUND...", hero.x, hero.y + 42f, 0x4ADE80FF, 1.25f);
+                    } else {
+                        nextWaveDelay -= dt;
+                        if (nextWaveDelay <= 0f) {
+                            rushOrEndlessWave++;
+                            spawnArenaModeWave();
+                        }
+                    }
                 }
             }
         }
@@ -419,11 +545,17 @@ public class DungeonScreen extends ScreenAdapter {
             finishStage(false);
         }
 
-        // Camera follow + screen shake
         float sx = fx.screenShakeTimer > 0f ? (rng.nextFloat() - 0.5f) * fx.screenShakeStrength * 2f : 0f;
         float sy = fx.screenShakeTimer > 0f ? (rng.nextFloat() - 0.5f) * fx.screenShakeStrength * 2f : 0f;
         worldCam.position.set(hero.x + sx, hero.y + sy, 0f);
         worldCam.update();
+    }
+
+    private boolean hasAliveEnemies() {
+        for (GameEntities.EnemyEntity e : enemies) {
+            if (e.alive) return true;
+        }
+        return false;
     }
 
     private void updateEnemies(float dt) {
@@ -447,7 +579,6 @@ public class DungeonScreen extends ScreenAdapter {
                 }
             }
 
-            // Knockback decay
             if (Math.abs(en.knockVx) > 2f || Math.abs(en.knockVy) > 2f) {
                 float knx = en.x + en.knockVx * dt;
                 float kny = en.y + en.knockVy * dt;
@@ -514,18 +645,16 @@ public class DungeonScreen extends ScreenAdapter {
             boss.specialCooldown = 2.9f;
             int pattern = rng.nextInt(3);
             if (pattern == 0) {
-                // Telegraphed Frost/Ember AoE Slam around hero!
                 fx.telegraphs.add(new GameEntities.TelegraphAoe(
-                    hero.x, hero.y, 92f, 1.05f, boss.attackDamage * 1.45f,
+                    hero.x, hero.y, 96f, 1.05f, boss.attackDamage * 1.45f,
                     rng.nextBoolean() ? ElementType.ICE_MAGIC : ElementType.FIRE_MELEE, false
                 ));
                 if (boss.bossPhase == 2) {
                     fx.telegraphs.add(new GameEntities.TelegraphAoe(
-                        boss.x, boss.y, 130f, 1.15f, boss.attackDamage * 1.5f, ElementType.ICE_MAGIC, false
+                        boss.x, boss.y, 136f, 1.15f, boss.attackDamage * 1.5f, ElementType.ICE_MAGIC, false
                     ));
                 }
             } else if (pattern == 1) {
-                // 8-way Ice Orb Volley
                 for (int i = 0; i < 8; i++) {
                     float a = (float) (i * Math.PI / 4.0) + animTime;
                     fx.projectiles.add(new GameEntities.ProjectileEntity(
@@ -535,11 +664,10 @@ public class DungeonScreen extends ScreenAdapter {
                 }
                 game.audio.play(ProceduralAudio.Sfx.ICE_CAST);
             } else {
-                // Boss Dash Slash toward Hero
                 float a = (float) Math.atan2(dy, dx);
                 boss.knockVx = (float) Math.cos(a) * 320f;
                 boss.knockVy = (float) Math.sin(a) * 320f;
-                fx.slashes.add(new GameEntities.SlashArcVfx(boss.x, boss.y, a, 120f, 0.25f, ElementType.FIRE_MELEE));
+                fx.spawnHdVfx(1, boss.x, boss.y, 170f, (float) Math.toDegrees(a), 0.30f, 0xFF7030FF);
             }
         }
     }
@@ -555,11 +683,14 @@ public class DungeonScreen extends ScreenAdapter {
         if (parried && source != null) {
             game.audio.play(ProceduralAudio.Sfx.PARRY);
             game.triggerHaptic(35);
+            hero.addAwakening(18f);
+            fx.spawnHdVfx(22, hero.x, hero.y, 140f, 0f, 0.28f, 0x38BDF8FF);
             fx.addFloatingText("PARRIED!", hero.x, hero.y + 34f, 0x38BDF8FF, 1.35f);
             float ang = (float) Math.atan2(source.y - hero.y, source.x - hero.x);
             onHeroHitEnemy(source, hero.getEffectiveDefense() * 1.6f, ElementType.ICE_MAGIC, true, true, true, ang, 280f);
         } else if (dealt > 0f) {
             game.triggerHaptic(18);
+            hero.addAwakening(4f);
             fx.addFloatingText("-" + Math.round(dealt), hero.x, hero.y + 24f, 0xF87171FF, 1.0f);
             if (hero.stats.hasSet3(SetBonus.ABYSSAL_LEVIATHAN) && hero.blocking && source != null) {
                 onHeroHitEnemy(source, hero.getEffectiveDefense() * 0.45f, ElementType.ICE_MAGIC, false, true, false, 0f, 90f);
@@ -602,7 +733,7 @@ public class DungeonScreen extends ScreenAdapter {
             t.elapsed += dt;
             if (t.elapsed >= t.duration) {
                 game.audio.play(t.element == ElementType.ICE_MAGIC ? ProceduralAudio.Sfx.SHATTER : ProceduralAudio.Sfx.FIRE_SLASH);
-                fx.spawnParticles(t.x, t.y, 20, t.element.colorRgba, 210f, 7f);
+                fx.spawnHdVfx(t.element == ElementType.ICE_MAGIC ? 16 : 25, t.x, t.y, t.radius * 2.1f, 0f, 0.36f, t.element.colorRgba);
                 fx.addShake(6f, 0.22f);
                 if (!t.fromPlayer && Math.hypot(hero.x - t.x, hero.y - t.y) <= t.radius) {
                     damageHeroFromEnemy(activeBoss, t.damage, t.element);
@@ -666,6 +797,7 @@ public class DungeonScreen extends ScreenAdapter {
         int minTy = Math.max(0, (int) ((worldCam.position.y - worldViewport.getWorldHeight() * 0.6f) / TILE));
         int maxTy = Math.min(map.height - 1, (int) ((worldCam.position.y + worldViewport.getWorldHeight() * 0.6f) / TILE) + 1);
 
+        int biomeOffset = levelCfg.biome.ordinal() * 12;
         Color floorCol = new Color(levelCfg.biome.floorColor);
         Color wallCol = new Color(levelCfg.biome.wallColor);
 
@@ -676,10 +808,10 @@ public class DungeonScreen extends ScreenAdapter {
                 float wx = tx * TILE, wy = ty * TILE;
                 if (t == DungeonMap.WALL) {
                     batch.setColor(wallCol);
-                    batch.draw(game.sprites.tileWall, wx, wy, TILE, TILE);
+                    batch.draw(game.hdAssets.getTile(biomeOffset + 4), wx, wy, TILE, TILE);
                 } else {
                     batch.setColor(floorCol);
-                    batch.draw(game.sprites.tileFloor, wx, wy, TILE, TILE);
+                    batch.draw(game.hdAssets.getTile(biomeOffset + ((tx + ty) % 3)), wx, wy, TILE, TILE);
                     batch.setColor(Color.WHITE);
                     if (t == DungeonMap.PILLAR) batch.draw(game.sprites.tilePillar, wx, wy, TILE, TILE);
                     else if (t == DungeonMap.ICE_PATCH) batch.draw(game.sprites.tileIce, wx, wy, TILE, TILE);
@@ -689,7 +821,6 @@ public class DungeonScreen extends ScreenAdapter {
         }
         batch.setColor(Color.WHITE);
 
-        // Shrines & Chests & Exit Portal
         for (GameEntities.ShrineEntity sh : shrines) {
             TextureRegion reg = sh.kind == GameEntities.ShrineEntity.Kind.EXIT_PORTAL ? game.sprites.portalTex
                 : (sh.kind == GameEntities.ShrineEntity.Kind.TREASURE_CHEST ? (sh.used ? game.sprites.chestOpen : game.sprites.chestClosed)
@@ -699,7 +830,6 @@ public class DungeonScreen extends ScreenAdapter {
             batch.draw(reg, sh.x - sz * 0.5f, sh.y - sz * 0.5f, sz, sz);
         }
 
-        // Floor loot
         for (GameEntities.FloorLootEntity fl : floorLoot) {
             float bob = (float) Math.sin(fl.bobTime * 5f) * 4f;
             if (fl.blueGems > 0) {
@@ -709,19 +839,19 @@ public class DungeonScreen extends ScreenAdapter {
                 Color rc = new Color(fl.item.rarity.colorRgba);
                 rc.a = 0.45f;
                 batch.setColor(rc);
-                batch.draw(game.sprites.circleGlow, fl.x - 22f, fl.y - 22f, 44f, 44f);
+                batch.draw(game.sprites.circleGlow, fl.x - 24f, fl.y - 24f, 48f, 48f);
                 batch.setColor(Color.WHITE);
-                batch.draw(game.sprites.weaponIcons.get(fl.item.archetype), fl.x - 16f, fl.y - 16f + bob, 32f, 32f);
+                batch.draw(game.hdAssets.getGearTexture(fl.item), fl.x - 20f, fl.y - 20f + bob, 40f, 40f);
             }
         }
 
-        // Enemies
+        int frame = ((int) (animTime * 9f)) % 8;
         for (GameEntities.EnemyEntity en : enemies) {
             if (!en.alive) continue;
             boolean isBoss = en.kind == GameEntities.EnemyKind.BOSS;
-            float sz = isBoss ? 72f : 38f;
+            float sz = isBoss ? 86f : 48f;
             batch.setColor(0f, 0f, 0f, 0.45f);
-            batch.draw(game.sprites.circleGlow, en.x - sz * 0.4f, en.y - sz * 0.4f, sz * 0.8f, 14f);
+            batch.draw(game.sprites.circleGlow, en.x - sz * 0.4f, en.y - sz * 0.4f, sz * 0.8f, 16f);
 
             if (en.hitFlashTimer > 0f) batch.setColor(Color.RED);
             else if (en.freezeTimer > 0f) batch.setColor(0.35f, 0.90f, 1f, 1f);
@@ -729,34 +859,36 @@ public class DungeonScreen extends ScreenAdapter {
             else if (en.burnTimer > 0f) batch.setColor(1f, 0.65f, 0.45f, 1f);
             else batch.setColor(Color.WHITE);
 
-            TextureRegion reg = isBoss ? game.sprites.bossSprite
-                : (en.kind == GameEntities.EnemyKind.ICE_CULTIST ? game.sprites.enemyMage
-                : (en.kind == GameEntities.EnemyKind.EMBER_KNIGHT ? game.sprites.enemyKnight
-                : (en.kind == GameEntities.EnemyKind.CRIMSON_BAT ? game.sprites.enemyBat : game.sprites.enemySlime)));
-            batch.draw(reg, en.x - sz * 0.5f, en.y - sz * 0.4f, sz, sz);
+            TextureRegion reg = isBoss
+                ? game.hdAssets.getBossFrame(currentBossId, frame)
+                : game.hdAssets.getEnemyFrame(en.kind.ordinal() + (levelCfg.biome.ordinal() % 2) * 4, frame);
+            batch.draw(reg, en.x - sz * 0.5f, en.y - sz * 0.42f, sz, sz);
 
-            // Enemy HP Bar
-            float hpW = isBoss ? 86f : 36f;
+            float hpW = isBoss ? 96f : 40f;
             float hpPct = Math.max(0f, en.hp / en.maxHp);
             batch.setColor(0.1f, 0.1f, 0.14f, 0.85f);
-            batch.draw(game.sprites.whitePixel, en.x - hpW * 0.5f, en.y + sz * 0.55f, hpW, 5f);
+            batch.draw(game.sprites.whitePixel, en.x - hpW * 0.5f, en.y + sz * 0.52f, hpW, 6f);
             batch.setColor(isBoss ? new Color(0xFB7185FF) : Color.RED);
-            batch.draw(game.sprites.whitePixel, en.x - hpW * 0.5f, en.y + sz * 0.55f, hpW * hpPct, 5f);
+            batch.draw(game.sprites.whitePixel, en.x - hpW * 0.5f, en.y + sz * 0.52f, hpW * hpPct, 6f);
         }
 
-        // Hero
-        CombatFxHelper.drawHeroSprite(
+        GearItem wpnItem = hero.getActiveWeaponItem(game.save);
+        boolean moving = Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f;
+        CombatFxHelper.drawHeroSpriteHd(
             batch, game, hero.x, hero.y, hero.aimAngle,
             game.save.selectedRace, hero.getActiveWeapon(game.save),
+            wpnItem != null ? wpnItem.visualVariant : 0,
+            moving, hero.attackAnimTimer > 0f,
             hero.blocking, hero.dashTimer > 0f, hero.stats.canFly,
             hero.hitFlashTimer, animTime
         );
+        CombatFxHelper.drawPetCompanion(batch, game, hero, game.save, animTime);
 
         fx.renderWorldVfx(batch);
         batch.end();
     }
 
-    private void renderMinimap() {
+    private void renderMinimapAndBossBanner() {
         SpriteBatch batch = game.batch;
         batch.setProjectionMatrix(hud.stage.getCamera().combined);
         batch.begin();
@@ -776,12 +908,25 @@ public class DungeonScreen extends ScreenAdapter {
                 batch.draw(game.sprites.whitePixel, mx + x * cell, my + y * cell, cell * 2f, cell * 2f);
             }
         }
-        // Boss room marker
         batch.setColor(1f, 0.25f, 0.35f, 0.95f);
         batch.draw(game.sprites.whitePixel, mx + (map.bossRoom.tx + map.bossRoom.tw * 0.5f) * cell - 3f, my + (map.bossRoom.ty + map.bossRoom.th * 0.5f) * cell - 3f, 6f, 6f);
-        // Hero dot
         batch.setColor(0.22f, 0.90f, 1f, 1f);
         batch.draw(game.sprites.whitePixel, mx + (hero.x / TILE) * cell - 3f, my + (hero.y / TILE) * cell - 3f, 6f, 6f);
+
+        // UHD Boss Portrait Intro Banner
+        if (bossBannerTimer > 0f && activeBoss != null) {
+            float sw = hud.stage.getViewport().getWorldWidth();
+            float sh = hud.stage.getViewport().getWorldHeight();
+            batch.setColor(0.05f, 0.08f, 0.15f, 0.88f);
+            batch.draw(game.sprites.whitePixel, sw * 0.5f - 210f, sh - 160f, 420f, 92f);
+            batch.setColor(Color.WHITE);
+            batch.draw(game.hdAssets.getBossPortrait(currentBossId), sw * 0.5f - 198f, sh - 154f, 80f, 80f);
+            game.ui.fontMed.setColor(new Color(0xFB7185FF));
+            game.ui.fontMed.draw(batch, activeBoss.name.toUpperCase(), sw * 0.5f - 104f, sh - 98f);
+            game.ui.fontSmall.setColor(new Color(0xFACC15FF));
+            game.ui.fontSmall.draw(batch, "BOSS ENCOUNTER", sw * 0.5f - 104f, sh - 128f);
+        }
+
         batch.setColor(Color.WHITE);
         batch.end();
     }
@@ -813,22 +958,26 @@ public class DungeonScreen extends ScreenAdapter {
     private void finishStage(boolean won) {
         if (stageEnded) return;
         stageEnded = true;
-        victory = won;
 
-        if (won) {
+        if (won && mode == GameMode.STORY) {
             int stars = hero.hp >= hero.maxHp * 0.6f ? 3 : 2;
             game.save.levelStars[levelCfg.levelNumber] = Math.max(game.save.levelStars[levelCfg.levelNumber], stars);
             if (levelCfg.levelNumber >= game.save.highestStoryLevelUnlocked && levelCfg.levelNumber < 12) {
                 game.save.highestStoryLevelUnlocked = levelCfg.levelNumber + 1;
             }
             game.audio.play(ProceduralAudio.Sfx.LEVEL_UP);
+        } else if (mode == GameMode.BOSS_RUSH) {
+            game.save.bossRushBestWave = Math.max(game.save.bossRushBestWave, rushOrEndlessWave);
+        } else if (mode == GameMode.ENDLESS_ABYSS) {
+            game.save.endlessBestWave = Math.max(game.save.endlessBestWave, rushOrEndlessWave);
         }
         game.saveProgress();
 
         Skin skin = game.ui.skin;
-        Window w = new Window(won ? "STAGE CLEARED!" : "HERO FALLEN", skin);
+        String heading = won ? (mode == GameMode.BOSS_RUSH ? "BOSS RUSH CONQUERED!" : "STAGE CLEARED!") : "HERO FALLEN";
+        Window w = new Window(heading, skin);
         w.setModal(true);
-        w.add(UiHelper.label(skin, levelCfg.title, "default", won ? 0xFACC15FF : 0xF87171FF)).pad(8f).row();
+        w.add(UiHelper.label(skin, mode == GameMode.STORY ? levelCfg.title : ("Wave Reached: " + rushOrEndlessWave), "default", won ? 0xFACC15FF : 0xF87171FF)).pad(8f).row();
         w.add(UiHelper.label(skin, "Enemies Slain: " + killsThisRun + "   |   Blue Gems Earned: " + gemsEarnedThisRun, "small", 0x38BDF8FF)).pad(8f).row();
 
         Table btns = new Table();
@@ -841,7 +990,7 @@ public class DungeonScreen extends ScreenAdapter {
         });
         btns.add(hub).size(180f, 50f).pad(6f);
 
-        if (won && levelCfg.levelNumber < 12) {
+        if (won && mode == GameMode.STORY && levelCfg.levelNumber < 12) {
             TextButton next = UiHelper.coloredBtn(skin, "NEXT LEVEL " + (levelCfg.levelNumber + 1), 0x4ADE80FF);
             next.addListener(new ClickListener() {
                 @Override public void clicked(InputEvent e, float x, float y) {
@@ -851,10 +1000,10 @@ public class DungeonScreen extends ScreenAdapter {
             });
             btns.add(next).size(200f, 50f).pad(6f);
         } else {
-            TextButton retry = UiHelper.coloredBtn(skin, "RETRY LEVEL", 0xF59E0BFF);
+            TextButton retry = UiHelper.coloredBtn(skin, "RETRY", 0xF59E0BFF);
             retry.addListener(new ClickListener() {
                 @Override public void clicked(InputEvent e, float x, float y) {
-                    game.setScreen(new DungeonScreen(game, levelCfg.levelNumber));
+                    game.setScreen(new DungeonScreen(game, levelCfg.levelNumber, mode));
                     dispose();
                 }
             });

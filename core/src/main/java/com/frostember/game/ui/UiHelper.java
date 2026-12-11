@@ -1,5 +1,7 @@
 package com.frostember.game.ui;
 
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
@@ -119,7 +121,11 @@ public class UiHelper implements Disposable {
     }
 
     private BitmapFont createCrispFont(float scale) {
-        BitmapFont f = new BitmapFont();
+        FileHandle fnt = Gdx.files.internal("fonts/lsans-15.fnt");
+        FileHandle png = Gdx.files.internal("fonts/lsans-15.png");
+        BitmapFont f = (fnt.exists() && png.exists())
+            ? new BitmapFont(fnt, png, false)
+            : new BitmapFont();
         f.getRegion().getTexture().setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         f.getData().setScale(scale);
         return f;

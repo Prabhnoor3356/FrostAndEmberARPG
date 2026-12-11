@@ -35,6 +35,7 @@ import com.frostember.shared.model.WeaponArchetype;
 public class VirtualControlsHud implements Disposable {
     public interface ActionCallback {
         void onSkillPressed(int slot);
+        void onUltimatePressed();
         void onDashPressed();
         void onInteractPressed();
         void onOpenBag();
@@ -67,13 +68,14 @@ public class VirtualControlsHud implements Disposable {
     private final Label lblStageInfo;
     private final Label lblFps;
     private final TextButton[] skillBtns = new TextButton[4];
+    private final TextButton btnUltimate;
     private final TextButton btnDash;
     private final TextButton btnShield;
     private final TextButton btnAttack;
     private final TextButton btnInteract;
     private final Table rightPad;
 
-    private float hpRatio = 1f, shieldRatio = 0f, manaRatio = 1f, xpRatio = 0f;
+    private float hpRatio = 1f, shieldRatio = 0f, manaRatio = 1f, xpRatio = 0f, ultRatio = 0f;
 
     public VirtualControlsHud(FrostEmberGame game, ActionCallback callback) {
         this.game = game;
@@ -194,6 +196,11 @@ public class VirtualControlsHud implements Disposable {
             @Override public void clicked(InputEvent e, float x, float y) { callback.onDashPressed(); }
         });
 
+        btnUltimate = UiHelper.smallBtn(skin, "ULT\n0%", 0xC084FCFF);
+        btnUltimate.addListener(new ClickListener() {
+            @Override public void clicked(InputEvent e, float x, float y) { callback.onUltimatePressed(); }
+        });
+
         btnShield = UiHelper.smallBtn(skin, "SHIELD", 0x93C5FDFF);
         btnShield.addListener(new InputListener() {
             @Override public boolean touchDown(InputEvent e, float x, float y, int p, int b) {
@@ -236,7 +243,8 @@ public class VirtualControlsHud implements Disposable {
         });
 
         Table skillArc = new Table();
-        skillArc.add(btnInteract).width(120f).height(44f).colspan(4).right().padBottom(8f).row();
+        skillArc.add(btnInteract).width(150f).height(44f).colspan(5).right().padBottom(8f).row();
+        skillArc.add(btnUltimate).size(78f, 62f).pad(4f);
         skillArc.add(skillBtns[0]).size(78f, 62f).pad(4f);
         skillArc.add(skillBtns[1]).size(78f, 62f).pad(4f);
         skillArc.add(skillBtns[2]).size(78f, 62f).pad(4f);
@@ -304,6 +312,7 @@ public class VirtualControlsHud implements Disposable {
         if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_2)) callback.onSkillPressed(1);
         if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_3)) callback.onSkillPressed(2);
         if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_4)) callback.onSkillPressed(3);
+        if (Gdx.input.isKeyJustPressed(Input.Keys.R) || Gdx.input.isKeyJustPressed(Input.Keys.Q)) callback.onUltimatePressed();
         if (Gdx.input.isKeyJustPressed(Input.Keys.E)) callback.onInteractPressed();
         boolean keyAtk = Gdx.input.isKeyPressed(Input.Keys.J) || Gdx.input.isKeyPressed(Input.Keys.ENTER);
         boolean keyBlk = Gdx.input.isKeyPressed(Input.Keys.K) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT);
@@ -327,6 +336,15 @@ public class VirtualControlsHud implements Disposable {
         shieldRatio = Math.max(0f, Math.min(1f, hero.bloodShield / Math.max(1f, hero.maxHp)));
         manaRatio = Math.max(0f, Math.min(1f, hero.mana / Math.max(1f, hero.maxMana)));
         xpRatio = Math.max(0f, Math.min(1f, save.xp / (float) save.getXpToNextLevel()));
+        ultRatio = Math.max(0f, Math.min(1f, hero.awakeningCharge / 100f));
+
+        if (hero.canUseUltimate()) {
+            btnUltimate.setText("AWAKEN\nREADY!");
+            btnUltimate.setColor(new Color(0xFACC15FF));
+        } else {
+            btnUltimate.setText("ULT\n" + Math.round(hero.awakeningCharge) + "%");
+            btnUltimate.setColor(0.55f, 0.42f, 0.72f, 0.85f);
+        }
 
         RaceSkillDef.SkillInfo[] defs = RaceSkillDef.getSkills(save.selectedRace);
         for (int i = 0; i < 4; i++) {

@@ -20,6 +20,7 @@ import com.frostember.game.ui.HeroInspectModal;
 import com.frostember.game.ui.UiHelper;
 import com.frostember.game.ui.VirtualControlsHud;
 import com.frostember.shared.model.ElementType;
+import com.frostember.shared.model.GearItem;
 import com.frostember.shared.model.RaceType;
 import com.frostember.shared.net.Protocol;
 
@@ -80,6 +81,11 @@ public class TownHubScreen extends ScreenAdapter {
                     fx.performHeroSkill(slot, hero, game.save, dummyList, TownHubScreen.this::onHitDummy);
                 }
             }
+            @Override public void onUltimatePressed() {
+                if (hero.canUseUltimate()) {
+                    fx.performHeroUltimate(hero, game.save, dummyList, TownHubScreen.this::onHitDummy);
+                }
+            }
             @Override public void onDashPressed() {
                 if (hero.tryDash(hud.moveX, hud.moveY, game.save)) {
                     game.audio.play(ProceduralAudio.Sfx.DASH);
@@ -134,8 +140,31 @@ public class TownHubScreen extends ScreenAdapter {
         Skin skin = game.ui.skin;
         if (storyPortalModal != null) storyPortalModal.remove();
 
-        storyPortalModal = new Window("STORY CAMPAIGN PORTAL (12 LEVELS)", skin);
+        storyPortalModal = new Window("ADVENTURE PORTAL (STORY, BOSS RUSH & ENDLESS)", skin);
         storyPortalModal.setModal(true);
+
+        Table specialRow = new Table();
+        TextButton btnBossRush = UiHelper.coloredBtn(skin, "BOSS RUSH (12 BOSSES)\nBest: Boss " + game.save.bossRushBestWave, 0xFB7185FF);
+        btnBossRush.addListener(new ClickListener() {
+            @Override public void clicked(InputEvent e, float x, float y) {
+                storyPortalModal.remove();
+                game.audio.play(ProceduralAudio.Sfx.BOSS_ROAR);
+                game.setScreen(new DungeonScreen(game, 1, DungeonScreen.GameMode.BOSS_RUSH));
+                dispose();
+            }
+        });
+        TextButton btnEndless = UiHelper.coloredBtn(skin, "ENDLESS ABYSS\nBest: Wave " + game.save.endlessBestWave, 0xC084FCFF);
+        btnEndless.addListener(new ClickListener() {
+            @Override public void clicked(InputEvent e, float x, float y) {
+                storyPortalModal.remove();
+                game.audio.play(ProceduralAudio.Sfx.LEVEL_UP);
+                game.setScreen(new DungeonScreen(game, 1, DungeonScreen.GameMode.ENDLESS_ABYSS));
+                dispose();
+            }
+        });
+        specialRow.add(btnBossRush).growX().height(64f).padRight(8f);
+        specialRow.add(btnEndless).growX().height(64f);
+        storyPortalModal.add(specialRow).growX().pad(8f).row();
 
         Table list = new Table();
         for (int i = 1; i <= StoryCampaignData.getLevelCount(); i++) {
@@ -202,6 +231,7 @@ public class TownHubScreen extends ScreenAdapter {
     @Override
     public void show() {
         Gdx.input.setInputProcessor(hud.stage);
+        game.hdAssets.playMusic("bgm_hub");
     }
 
     @Override
@@ -209,6 +239,7 @@ public class TownHubScreen extends ScreenAdapter {
         animTime += dt;
         hud.update(dt, hero, game.save);
         hero.updateTimers(dt);
+        fx.updatePetCompanion(dt, hero, game.save, dummyList, this::onHitDummy);
 
         // Movement & dash
         float spd = hero.dashTimer > 0f ? hero.getEffectiveMoveSpeed() * 2.8f : hero.getEffectiveMoveSpeed();
@@ -281,7 +312,7 @@ public class TownHubScreen extends ScreenAdapter {
             for (int tx = 0; tx < HUB_TILES; tx++) {
                 boolean border = tx == 0 || ty == 0 || tx == HUB_TILES - 1 || ty == HUB_TILES - 1;
                 batch.setColor(border ? COL_HUB_WALL : COL_HUB_FLOOR);
-                batch.draw(border ? game.sprites.tileWall : game.sprites.tileFloor, tx * TILE, ty * TILE, TILE, TILE);
+                batch.draw(game.hdAssets.getTile(border ? 8 : ((tx + ty) % 3)), tx * TILE, ty * TILE, TILE, TILE);
             }
         }
         batch.setColor(Color.WHITE);
@@ -297,21 +328,26 @@ public class TownHubScreen extends ScreenAdapter {
         game.ui.fontSmall.setColor(new Color(0x38BDF8FF));
         game.ui.fontSmall.draw(batch, "STORY PORTAL (12 LVLS)", portalX - 88f, portalY + 52f);
 
-        // Training Dummy
+        // Training Dummy (UHD)
         GameEntities.EnemyEntity dummy = dummyList.get(0);
         batch.setColor(dummy.hitFlashTimer > 0f ? Color.RED : (dummy.chillTimer > 0f ? Color.CYAN : Color.WHITE));
-        batch.draw(game.sprites.enemyKnight, dummy.x - 20f, dummy.y - 20f, 40f, 40f);
+        batch.draw(game.hdAssets.getEnemyFrame(2, ((int)(animTime * 8f)) % 8), dummy.x - 26f, dummy.y - 24f, 52f, 52f);
         game.ui.fontSmall.setColor(Color.LIGHT_GRAY);
         game.ui.fontSmall.draw(batch, "TRAINING DUMMY", dummy.x - 56f, dummy.y + 34f);
 
-        // Hero
-        CombatFxHelper.drawHeroSprite(
+        // Hero + Companion Pet (UHD)
+        GearItem wpnItem = hero.getActiveWeaponItem(game.save);
+        boolean moving = Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f;
+        CombatFxHelper.drawHeroSpriteHd(
             batch, game, hero.x, hero.y, hero.aimAngle,
             game.save.selectedRace, hero.getActiveWeapon(game.save),
+            wpnItem != null ? wpnItem.visualVariant : 0,
+            moving, hero.attackAnimTimer > 0f,
             hero.blocking, hero.dashTimer > 0f,
             hero.stats.canFly || game.save.selectedRace == RaceType.ANGEL,
             hero.hitFlashTimer, animTime
         );
+        CombatFxHelper.drawPetCompanion(batch, game, hero, game.save, animTime);
 
         fx.renderWorldVfx(batch);
         batch.end();
