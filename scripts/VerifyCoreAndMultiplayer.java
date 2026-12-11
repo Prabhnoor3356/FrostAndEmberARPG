@@ -1,3 +1,6 @@
+import com.badlogic.gdx.scenes.scene2d.ui.Skin;
+import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
+import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable;
 import com.frostember.game.data.RaceSkillDef;
 import com.frostember.game.data.StoryCampaignData;
 import com.frostember.game.world.DungeonMap;
@@ -146,6 +149,14 @@ public class VerifyCoreAndMultiplayer {
         } finally {
             server.stop();
         }
+
+        // 5. Verify libGDX Skin Drawable registration semantics (caught panel-dark bug)
+        Skin testSkin = new Skin();
+        NinePatchDrawable npd = new NinePatchDrawable();
+        testSkin.add("panel-dark", npd, Drawable.class);
+        testSkin.add("panel-frost", npd, Drawable.class);
+        assertTrue(testSkin.getDrawable("panel-dark") != null, "Skin getDrawable(panel-dark) failed");
+        assertTrue(testSkin.getDrawable("panel-frost") != null, "Skin getDrawable(panel-frost) failed");
 
         System.out.println("ALL VERIFICATION CHECKS PASSED!");
     }

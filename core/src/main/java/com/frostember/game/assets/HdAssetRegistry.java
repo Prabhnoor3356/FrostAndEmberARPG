@@ -18,13 +18,16 @@ import java.util.Map;
  * lazily from internal Android assets using a bounded LRU GPU cache to prevent OOM.
  */
 public class HdAssetRegistry implements Disposable {
-    private static final int MAX_CACHED_TEXTURES = 72;
+    private static final int MAX_CACHED_TEXTURES = 180;
 
     private final PixelSpriteGenerator fallback;
-    private final Map<String, Texture> texCache = new LinkedHashMap<String, Texture>(96, 0.75f, true) {
+    private final Map<String, Texture> portraitCache = new HashMap<>();
+    private final Map<String, TextureRegion> regionCache = new HashMap<>();
+    private final Map<String, Texture> texCache = new LinkedHashMap<String, Texture>(220, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Texture> eldest) {
             if (size() > MAX_CACHED_TEXTURES) {
+                regionCache.remove(eldest.getKey());
                 Texture t = eldest.getValue();
                 if (t != null) t.dispose();
                 return true;
@@ -32,7 +35,6 @@ public class HdAssetRegistry implements Disposable {
             return false;
         }
     };
-    private final Map<String, TextureRegion> regionCache = new HashMap<>();
     private final Map<Integer, Sound> hdSfxCache = new HashMap<>();
 
     private Music currentMusic;
@@ -101,14 +103,22 @@ public class HdAssetRegistry implements Disposable {
     }
 
     private TextureRegion loadCached(String relPath, TextureRegion fb) {
-        Texture tex = texCache.get(relPath);
+        return loadFromMap(relPath, fb, texCache);
+    }
+
+    private TextureRegion loadPortraitCached(String relPath, TextureRegion fb) {
+        return loadFromMap(relPath, fb, portraitCache);
+    }
+
+    private TextureRegion loadFromMap(String relPath, TextureRegion fb, Map<String, Texture> map) {
+        Texture tex = map.get(relPath);
         if (tex == null) {
             try {
                 FileHandle fh = Gdx.files.internal(relPath);
                 if (!fh.exists()) return fb;
                 tex = new Texture(fh);
                 tex.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-                texCache.put(relPath, tex);
+                map.put(relPath, tex);
                 TextureRegion reg = new TextureRegion(tex);
                 regionCache.put(relPath, reg);
                 return reg;
@@ -125,16 +135,16 @@ public class HdAssetRegistry implements Disposable {
     }
 
     public TextureRegion getRacePortrait(RaceType race) {
-        return loadCached("portraits/race_" + race.ordinal() + ".png", fallback.raceSprites.get(race));
+        return loadPortraitCached("portraits/race_" + race.ordinal() + ".png", fallback.raceSprites.get(race));
     }
 
     public TextureRegion getBossPortrait(int level1To12) {
         int idx = Math.max(0, Math.min(11, level1To12 - 1));
-        return loadCached("portraits/boss_" + idx + ".png", fallback.bossSprite);
+        return loadPortraitCached("portraits/boss_" + idx + ".png", fallback.bossSprite);
     }
 
     public TextureRegion getPetPortrait(PetType pet) {
-        return loadCached("portraits/pet_" + pet.ordinal() + ".png", fallback.shrineFrost);
+        return loadPortraitCached("portraits/pet_" + pet.ordinal() + ".png", fallback.shrineFrost);
     }
 
     public TextureRegion getRaceFrame(RaceType race, int state, int frame) {
@@ -201,6 +211,10 @@ public class HdAssetRegistry implements Disposable {
             try { s.dispose(); } catch (Exception ignored) {}
         }
         hdSfxCache.clear();
+        for (Texture t : portraitCache.values()) {
+            try { t.dispose(); } catch (Exception ignored) {}
+        }
+        portraitCache.clear();
         for (Texture t : texCache.values()) {
             try { t.dispose(); } catch (Exception ignored) {}
         }

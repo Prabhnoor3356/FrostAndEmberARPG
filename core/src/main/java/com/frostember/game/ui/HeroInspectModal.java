@@ -239,8 +239,8 @@ public class HeroInspectModal {
         ScrollPane invScroll = new ScrollPane(invList, skin);
         right.add(invScroll).grow();
 
-        body.add(left).grow().width(550f).padRight(8f);
-        body.add(right).grow();
+        body.add(left).grow().uniformX().padRight(8f);
+        body.add(right).grow().uniformX();
     }
 
     private void buildSkillsAndHybridTab() {
@@ -392,8 +392,8 @@ public class HeroInspectModal {
         }
         right.add(new ScrollPane(hybList, skin)).grow();
 
-        body.add(left).grow().width(560f).padRight(8f);
-        body.add(right).grow();
+        body.add(left).grow().uniformX().padRight(8f);
+        body.add(right).grow().uniformX();
     }
 
     private void addStatBtn(Table parent, String text, Runnable inc) {
@@ -530,7 +530,7 @@ public class HeroInspectModal {
             if (et == EnchantType.NONE) continue;
             Table erow = new Table();
             erow.add(UiHelper.label(skin, et.title + ": " + et.description, "small", et.colorRgba)).expandX().left();
-            TextButton applyWpn = UiHelper.smallBtn(skin, "WPN (45G)", et.colorRgba);
+            TextButton applyWpn = UiHelper.smallBtn(skin, "WPN 45G", et.colorRgba);
             applyWpn.addListener(new ClickListener() {
                 @Override public void clicked(InputEvent e, float x, float y) {
                     if (wpn != null && s.blueGems >= 45) {
@@ -541,7 +541,19 @@ public class HeroInspectModal {
                     }
                 }
             });
-            erow.add(applyWpn).height(34f).padLeft(6f);
+            TextButton applyShd = UiHelper.smallBtn(skin, "SHD 45G", et.colorRgba);
+            applyShd.addListener(new ClickListener() {
+                @Override public void clicked(InputEvent e, float x, float y) {
+                    if (shd != null && s.blueGems >= 45) {
+                        s.blueGems -= 45;
+                        shd.enchant = et;
+                        game.audio.play(ProceduralAudio.Sfx.PARRY);
+                        notifyRefresh();
+                    }
+                }
+            });
+            erow.add(applyWpn).height(34f).padLeft(4f);
+            erow.add(applyShd).height(34f).padLeft(4f);
             enchBox.add(erow).growX().colspan(2).padBottom(4f).row();
         }
 
@@ -558,8 +570,8 @@ public class HeroInspectModal {
         right.add(new ScrollPane(enchBox, skin)).grow().row();
         right.add(records).growX().padTop(8f);
 
-        body.add(left).grow().width(540f).padRight(8f);
-        body.add(right).grow();
+        body.add(left).grow().uniformX().padRight(8f);
+        body.add(right).grow().uniformX();
     }
 
     private void addShopRow(Table parent, String title, String desc, int cost, Runnable onBuy) {

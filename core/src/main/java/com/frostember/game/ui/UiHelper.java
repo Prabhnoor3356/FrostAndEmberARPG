@@ -9,6 +9,7 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.NinePatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.scenes.scene2d.ui.*;
+import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Disposable;
@@ -33,9 +34,9 @@ public class UiHelper implements Disposable {
         fontMed = createCrispFont(1.75f);
         fontLarge = createCrispFont(2.60f);
 
-        skin.add("font-small", fontSmall);
-        skin.add("font-med", fontMed);
-        skin.add("font-large", fontLarge);
+        skin.add("font-small", fontSmall, BitmapFont.class);
+        skin.add("font-med", fontMed, BitmapFont.class);
+        skin.add("font-large", fontLarge, BitmapFont.class);
 
         NinePatchDrawable darkPanel = makeNinePatch(0x0E1626EB, 0x334155FF, 2);
         NinePatchDrawable frostPanel = makeNinePatch(0x0F1C2EF2, 0x38BDF8FF, 2);
@@ -51,12 +52,12 @@ public class UiHelper implements Disposable {
         TextureRegionDrawable sliderKnob = makeSolidDrawable(0x38BDF8FF);
         TextureRegionDrawable cursor = makeSolidDrawable(0xFACC15FF);
 
-        skin.add("panel-dark", darkPanel);
-        skin.add("panel-frost", frostPanel);
-        skin.add("panel-gold", goldPanel);
-        skin.add("btn-up", btnUp);
-        skin.add("btn-down", btnDown);
-        skin.add("btn-checked", btnChecked);
+        skin.add("panel-dark", darkPanel, Drawable.class);
+        skin.add("panel-frost", frostPanel, Drawable.class);
+        skin.add("panel-gold", goldPanel, Drawable.class);
+        skin.add("btn-up", btnUp, Drawable.class);
+        skin.add("btn-down", btnDown, Drawable.class);
+        skin.add("btn-checked", btnChecked, Drawable.class);
 
         Label.LabelStyle lblSmall = new Label.LabelStyle(fontSmall, Color.WHITE);
         Label.LabelStyle lblMed = new Label.LabelStyle(fontMed, Color.WHITE);

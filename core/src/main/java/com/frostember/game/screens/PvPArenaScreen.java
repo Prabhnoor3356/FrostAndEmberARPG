@@ -217,12 +217,19 @@ public class PvPArenaScreen extends ScreenAdapter {
                         arenaWeaponTitle = nearDrop.item.name;
                     }
                     game.audio.play(ProceduralAudio.Sfx.LEVEL_UP);
-                    fx.addFloatingText("EQUIPPED: " + nearDrop.item.name, hero.x, hero.y + 34f, nearDrop.item.rarity.colorRgba, 1.2f);
+                    String msg = nearDrop.item.slot == GearSlot.SHIELD
+                        ? ("SHIELD UPGRADE: " + nearDrop.item.name)
+                        : ("EQUIPPED: " + nearDrop.item.name);
+                    fx.addFloatingText(msg, hero.x, hero.y + 34f, nearDrop.item.rarity.colorRgba, 1.2f);
                 }
             }
 
-            @Override public void onOpenBag() {}
-            @Override public void onOpenSkills() {}
+            @Override public void onOpenBag() {
+                fx.addFloatingText("Grab 30s Arena Drops to upgrade weapons!", hero.x, hero.y + 34f, 0x38BDF8FF, 1.1f);
+            }
+            @Override public void onOpenSkills() {
+                fx.addFloatingText("Skills & Ultimates ready in HUD!", hero.x, hero.y + 34f, 0xFACC15FF, 1.1f);
+            }
 
             @Override public void onPauseOrMenu() {
                 client.disconnect();
@@ -265,7 +272,10 @@ public class PvPArenaScreen extends ScreenAdapter {
         if (endMsg != null) {
             String[] p = endMsg.split("\\|");
             String winner = p.length > 0 ? p[0] : "Champion";
-            int reward = p.length > 1 ? Integer.parseInt(p[1]) : 40;
+            int reward = 40;
+            if (p.length > 1) {
+                try { reward = Integer.parseInt(p[1]); } catch (Exception ignored) {}
+            }
             game.save.blueGems += reward;
             if (winner.equals(game.save.playerName)) game.save.pvpWins++;
             game.saveProgress();

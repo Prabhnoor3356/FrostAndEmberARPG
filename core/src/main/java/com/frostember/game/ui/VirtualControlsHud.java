@@ -12,11 +12,13 @@ import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.InputListener;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
+import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
+import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.frostember.game.FrostEmberGame;
@@ -58,6 +60,7 @@ public class VirtualControlsHud implements Disposable {
     public boolean shieldHeld = false;
     public boolean aimDragging = false;
     public float manualAimAngle = 0f;
+    private boolean wasKeyAtk = false;
 
     // UI references
     private final Label lblNameBadge;
@@ -86,7 +89,7 @@ public class VirtualControlsHud implements Disposable {
 
         // Left half invisible dynamic joystick capture zone
         Actor joyZone = new Actor();
-        joyZone.setBounds(0, 0, 560, 560);
+        joyZone.setBounds(0, 0, 640, 580);
         joyZone.addListener(new InputListener() {
             @Override
             public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
@@ -154,6 +157,7 @@ public class VirtualControlsHud implements Disposable {
         gemPill.setBackground(skin.getDrawable("panel-frost"));
         gemPill.pad(6f, 10f, 6f, 10f);
         lblGems = UiHelper.label(skin, "0 Gems", "small", 0x38BDF8FF);
+        gemPill.add(new Image(new TextureRegionDrawable(game.sprites.blueGem))).size(20f, 20f).padRight(6f);
         gemPill.add(lblGems);
 
         TextButton btnBag = UiHelper.smallBtn(skin, "GEAR", 0xF59E0BFF);
@@ -317,8 +321,12 @@ public class VirtualControlsHud implements Disposable {
         boolean keyAtk = Gdx.input.isKeyPressed(Input.Keys.J) || Gdx.input.isKeyPressed(Input.Keys.ENTER);
         boolean keyBlk = Gdx.input.isKeyPressed(Input.Keys.K) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT);
         hero.startBlock(shieldHeld || keyBlk);
-        if (keyAtk) attackHeld = true;
-        else if (!Gdx.input.isTouched()) attackHeld = false;
+        if (keyAtk) {
+            attackHeld = true;
+        } else if (wasKeyAtk) {
+            attackHeld = false;
+        }
+        wasKeyAtk = keyAtk;
 
         // Refresh labels
         String hybStr = (save.hybridRune != null && save.hybridRune != save.selectedRace)
@@ -388,9 +396,9 @@ public class VirtualControlsHud implements Disposable {
         batch.begin();
 
         TextureRegion px = game.sprites.whitePixel;
-        float barX = 24f;
-        float barY = stage.getViewport().getWorldHeight() - 96f;
-        float barW = 260f;
+        float barX = 16f;
+        float barY = stage.getViewport().getWorldHeight() - 106f;
+        float barW = 276f;
 
         // HP Bar + Crimson Shield overlay
         batch.setColor(0.12f, 0.14f, 0.20f, 0.9f);
@@ -404,19 +412,20 @@ public class VirtualControlsHud implements Disposable {
 
         // Mana Bar
         batch.setColor(0.12f, 0.14f, 0.20f, 0.9f);
-        batch.draw(px, barX, barY - 14f, barW, 8f);
+        batch.draw(px, barX, barY - 13f, barW, 8f);
         batch.setColor(0.22f, 0.74f, 0.97f, 1f);
-        batch.draw(px, barX, barY - 14f, barW * manaRatio, 8f);
+        batch.draw(px, barX, barY - 13f, barW * manaRatio, 8f);
 
-        // XP Bar
+        // XP + Awakening Bars
         batch.setColor(0.10f, 0.12f, 0.16f, 0.9f);
-        batch.draw(px, barX, barY - 22f, barW, 4f);
+        batch.draw(px, barX, barY - 21f, barW, 5f);
         batch.setColor(0.98f, 0.80f, 0.10f, 1f);
-        batch.draw(px, barX, barY - 22f, barW * xpRatio, 4f);
+        batch.draw(px, barX, barY - 21f, barW * xpRatio, 5f);
 
-        // Blue Gem icon next to gem pill
-        batch.setColor(Color.WHITE);
-        batch.draw(game.sprites.blueGem, stage.getViewport().getWorldWidth() - 360f, stage.getViewport().getWorldHeight() - 48f, 22f, 22f);
+        batch.setColor(0.10f, 0.12f, 0.16f, 0.9f);
+        batch.draw(px, barX, barY - 28f, barW, 5f);
+        batch.setColor(0.75f, 0.52f, 0.99f, 1f);
+        batch.draw(px, barX, barY - 28f, barW * ultRatio, 5f);
 
         // Left Virtual Joystick visual
         float jR = 68f * game.save.joystickScale;

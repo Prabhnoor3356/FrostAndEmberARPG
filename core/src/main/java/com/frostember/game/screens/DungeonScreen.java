@@ -126,9 +126,11 @@ public class DungeonScreen extends ScreenAdapter {
             }
             @Override public void onOpenBag() {
                 if (mode == GameMode.STORY && activeCombatRoom == null) inspectModal.show(hud.stage, HeroInspectModal.Tab.GEAR);
+                else fx.addFloatingText("Clear current wave first!", hero.x, hero.y + 34f, 0xF59E0BFF, 1.1f);
             }
             @Override public void onOpenSkills() {
                 if (mode == GameMode.STORY && activeCombatRoom == null) inspectModal.show(hud.stage, HeroInspectModal.Tab.SKILLS);
+                else fx.addFloatingText("Clear current wave first!", hero.x, hero.y + 34f, 0xF59E0BFF, 1.1f);
             }
             @Override public void onPauseOrMenu() {
                 showPauseModal();
