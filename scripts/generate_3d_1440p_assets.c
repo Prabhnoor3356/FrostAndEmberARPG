@@ -105,15 +105,15 @@ static void *worker_textures_and_audio(void *arg_ptr) {
         gen_pbr_trio(dir, name, 1024, 512, 512, (b % 2 == 0) ? 3 : 1, pri, acc, glow, 5000U + (uint32_t)b * 97U, buf1024, buf512, buf1024b);
     }
 
-    // 4. 6 Bright Night-Vision Biomes PBR Environment Maps (1024 diffuse + 512 spec)
+    // 4. 6 Rich High-Contrast Biomes PBR Environment Maps (1024 diffuse + 512 spec)
     static const RGB b_floor[6] = {
-        {108, 158, 205}, {118, 122, 192}, {128, 86, 108}, {152, 84, 62}, {98, 134, 178}, {96, 122, 162}
+        {64, 102, 144}, {74, 78, 138}, {96, 48, 66}, {108, 52, 34}, {62, 94, 134}, {68, 86, 118}
     };
     static const RGB b_wall[6] = {
-        {138, 185, 226}, {148, 152, 218}, {162, 108, 128}, {182, 102, 78}, {132, 162, 202}, {126, 148, 184}
+        {86, 128, 172}, {98, 102, 164}, {122, 62, 84}, {132, 68, 46}, {82, 116, 158}, {88, 108, 142}
     };
     static const RGB b_glow[6] = {
-        {86, 225, 255}, {168, 148, 255}, {245, 72, 108}, {255, 132, 42}, {88, 218, 255}, {255, 192, 68}
+        {64, 214, 255}, {152, 128, 255}, {245, 58, 92}, {255, 118, 32}, {74, 210, 255}, {255, 182, 54}
     };
     snprintf(dir, sizeof(dir), "%s/textures/env", G_ROOT);
     for (int bi = wid; bi < 6; bi += nw) {
@@ -307,7 +307,7 @@ int main(int argc, char **argv) {
     }
     snprintf(dir, sizeof(dir), "%s/models", G_ROOT);
     sculpt_environment_and_props(dir);
-    atomic_fetch_add(&G_COUNT, 27);
+    atomic_fetch_add(&G_COUNT, 30);
 
     printf("[3/3] Generating 1440p Backdrops, Ray-Marched Portraits, 2048p PBR Maps & Studio Audio (4 threads)...\n");
     fflush(stdout);

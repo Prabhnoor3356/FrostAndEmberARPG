@@ -72,6 +72,7 @@ public class World3DRenderer implements Disposable {
     private final ModelInstance propGem;
     private final ModelInstance propPedestal;
     private final ModelInstance propIceLance;
+    private final ModelInstance propRedShard;
     private final ModelInstance ringIce;
     private final ModelInstance ringFire;
     private final ModelInstance ringGold;
@@ -87,8 +88,9 @@ public class World3DRenderer implements Disposable {
 
     private final Vector3 tmpV3 = new Vector3();
     private final Vector2 tmpV2 = new Vector2();
-    private final Color tmpFog = new Color(0.14f, 0.22f, 0.34f, 1f);
+    private final Color tmpFog = new Color(0.10f, 0.15f, 0.24f, 1f);
     private boolean shadowsActive = true;
+    private boolean disposed = false;
 
     @SuppressWarnings("deprecation")
     public World3DRenderer(Assets3DRegistry assets) {
@@ -108,7 +110,7 @@ public class World3DRenderer implements Disposable {
 
         try {
             this.shadowLight = new DirectionalShadowLight(1024, 1024, 48f, 48f, 2f, 90f);
-            this.shadowLight.set(1.12f, 1.12f, 1.15f, -0.45f, -0.82f, -0.35f);
+            this.shadowLight.set(0.76f, 0.78f, 0.84f, -0.48f, -0.82f, -0.35f);
             this.shadowBatch = new ModelBatch(new DepthShaderProvider());
         } catch (Throwable ignored) {
             this.shadowLight = null;
@@ -117,10 +119,10 @@ public class World3DRenderer implements Disposable {
         }
 
         this.env = new Environment();
-        this.env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.86f, 0.90f, 0.96f, 1f));
+        this.env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.36f, 0.40f, 0.48f, 1f));
 
-        this.keyLight = new DirectionalLight().set(1.16f, 1.16f, 1.18f, -0.45f, -0.82f, -0.35f);
-        this.rimLight = new DirectionalLight().set(0.58f, 0.76f, 0.98f, 0.55f, -0.32f, 0.72f);
+        this.keyLight = new DirectionalLight().set(0.76f, 0.78f, 0.84f, -0.48f, -0.82f, -0.35f);
+        this.rimLight = new DirectionalLight().set(0.34f, 0.46f, 0.64f, 0.55f, -0.32f, 0.72f);
         if (this.shadowLight != null) {
             this.env.add(this.shadowLight);
             this.env.shadowMap = this.shadowLight;
@@ -144,6 +146,11 @@ public class World3DRenderer implements Disposable {
         this.propGem = assets.instantiateProp("blue_gem");
         this.propPedestal = assets.instantiateProp("pedestal");
         this.propIceLance = assets.instantiateProp("ice_lance");
+        this.propRedShard = assets.instantiateProp("ice_lance");
+        for (Material m : this.propRedShard.materials) {
+            m.set(ColorAttribute.createDiffuse(1.0f, 0.14f, 0.28f, 1f));
+            m.set(ColorAttribute.createEmissive(0.85f, 0.08f, 0.18f, 1f));
+        }
         this.ringIce = buildColoredRing(assets, 0.28f, 0.92f, 1.0f);
         this.ringFire = buildColoredRing(assets, 1.0f, 0.34f, 0.20f);
         this.ringGold = buildColoredRing(assets, 1.0f, 0.84f, 0.28f);
@@ -343,12 +350,14 @@ public class World3DRenderer implements Disposable {
         boolean shadowsEnabled, boolean dynLights, boolean nightVision,
         float heroWx, float heroWy, ElementType heroEl, float animTime
     ) {
-        this.shadowsActive = shadowsEnabled && shadowLight != null && shadowBatch != null;
+        if (disposed) return;
+        this.shadowsActive = shadowsEnabled && shadowLight != null && shadowLight.getFrameBuffer() != null && shadowBatch != null;
         if (nightVision) {
-            env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.88f, 0.92f, 0.98f, 1f));
+            // Crisp Night-Vision balance: visible rooms/walls/shadows without blowing out textures to white!
+            env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.36f, 0.40f, 0.48f, 1f));
             env.remove(ColorAttribute.Fog);
         } else {
-            env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.62f, 0.66f, 0.76f, 1f));
+            env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.24f, 0.27f, 0.35f, 1f));
             env.set(new ColorAttribute(ColorAttribute.Fog, tmpFog));
         }
 
@@ -364,13 +373,12 @@ public class World3DRenderer implements Disposable {
         float hx = heroWx * Hero3DRig.WORLD_SCALE;
         float hz = -heroWy * Hero3DRig.WORLD_SCALE;
         if (nightVision) {
-            // Wide bright Hero Night-Vision Lantern aura so every corridor & room edge sparkles clearly
-            dynamicLights[0].set(0.95f, 0.97f, 1.0f, hx, 4.2f, hz, 74f);
+            dynamicLights[0].set(0.90f, 0.94f, 1.0f, hx, 6.5f, hz, 16f);
         } else if (dynLights) {
             if (heroEl == ElementType.FIRE_MELEE) {
-                dynamicLights[0].set(1.0f, 0.58f, 0.24f, hx, 3.4f, hz, 44f);
+                dynamicLights[0].set(1.0f, 0.56f, 0.22f, hx, 5.5f, hz, 15f);
             } else {
-                dynamicLights[0].set(0.42f, 0.90f, 1.0f, hx, 3.4f, hz, 44f);
+                dynamicLights[0].set(0.40f, 0.86f, 1.0f, hx, 5.5f, hz, 15f);
             }
         } else {
             dynamicLights[0].intensity = 0f;
@@ -386,7 +394,7 @@ public class World3DRenderer implements Disposable {
             for (int i = 0; i < lightSourcesStatic.size() && nextDynamicLight < 4; i++) {
                 Vector2 p = lightSourcesStatic.get(i);
                 if (Math.hypot(p.x - heroWx, p.y - heroWy) < 440f) {
-                    pushPointLight(p.x, p.y, 4.2f, 1.0f, 0.72f, 0.34f, 30f * pulse);
+                    pushPointLight(p.x, p.y, 4.8f, 1.0f, 0.68f, 0.30f, 12f * pulse);
                 }
             }
         }
@@ -398,13 +406,16 @@ public class World3DRenderer implements Disposable {
     }
 
     public boolean beginShadowPass() {
-        if (!shadowsActive) return false;
+        if (disposed || !shadowsActive || shadowLight == null || shadowLight.getFrameBuffer() == null || shadowBatch == null) {
+            return false;
+        }
         shadowLight.begin();
         shadowBatch.begin(shadowLight.getCamera());
         return true;
     }
 
     public void endShadowPass() {
+        if (disposed || shadowBatch == null || shadowLight == null) return;
         shadowBatch.end();
         shadowLight.end();
     }
@@ -439,18 +450,18 @@ public class World3DRenderer implements Disposable {
             if (ring != null) ring.rotation.setFromAxis(Vector3.X, animTime * 78f);
             propPortal.calculateTransforms();
             modelBatch.render(propPortal, env);
-            pushPointLight(wx, wy, 3.0f, 0.35f, 0.92f, 1.0f, 44f);
+            pushPointLight(wx, wy, 3.0f, 0.35f, 0.92f, 1.0f, 18f);
         } else if ("FORGE".equals(kind)) {
             propForge.transform.idt().translate(x3, 0f, z3).rotate(Vector3.Y, -30f);
             modelBatch.render(propForge, env);
-            pushPointLight(wx, wy, 2.4f, 1.0f, 0.55f, 0.22f, 40f);
+            pushPointLight(wx, wy, 2.4f, 1.0f, 0.55f, 0.22f, 16f);
         } else if ("ALTAR".equals(kind)) {
             propShrine.transform.idt().translate(x3, 0f, z3);
             Node cr = propShrine.getNode("crystal");
             if (cr != null) cr.rotation.setFromAxis(Vector3.Y, animTime * 65f);
             propShrine.calculateTransforms();
             modelBatch.render(propShrine, env);
-            pushPointLight(wx, wy, 2.8f, 0.78f, 0.52f, 1.0f, 36f);
+            pushPointLight(wx, wy, 2.8f, 0.78f, 0.52f, 1.0f, 15f);
         } else {
             propChest.transform.idt().translate(x3, 0f, z3).rotate(Vector3.Y, 20f);
             Node lid = propChest.getNode("lid");
@@ -472,7 +483,7 @@ public class World3DRenderer implements Disposable {
             // Glowing vortex core inside portal archway
             ringIce.transform.idt().translate(x3, 2.6f, z3).rotate(Vector3.Z, 90f).rotate(Vector3.Y, animTime * 90f).scale(1.45f, 1.45f, 1.45f);
             modelBatch.render(ringIce, env);
-            pushPointLight(sh.x, sh.y, 3.2f, 0.32f, 0.94f, 1.0f, 52f);
+            pushPointLight(sh.x, sh.y, 3.2f, 0.32f, 0.94f, 1.0f, 20f);
         } else if (sh.kind == GameEntities.ShrineEntity.Kind.TREASURE_CHEST) {
             propChest.transform.idt().translate(x3, 0f, z3).rotate(Vector3.Y, -90f);
             Node lid = propChest.getNode("lid");
@@ -482,14 +493,14 @@ public class World3DRenderer implements Disposable {
         } else if (sh.kind == GameEntities.ShrineEntity.Kind.HEAL_FOUNTAIN) {
             propFountain.transform.idt().translate(x3, 0f, z3);
             modelBatch.render(propFountain, env);
-            if (!sh.used) pushPointLight(sh.x, sh.y, 2.5f, 0.30f, 0.98f, 0.70f, 34f);
+            if (!sh.used) pushPointLight(sh.x, sh.y, 2.5f, 0.30f, 0.98f, 0.70f, 15f);
         } else {
             propShrine.transform.idt().translate(x3, 0f, z3);
             Node cr = propShrine.getNode("crystal");
             if (cr != null) cr.rotation.setFromAxis(Vector3.Y, animTime * 75f);
             propShrine.calculateTransforms();
             modelBatch.render(propShrine, env);
-            if (!sh.used) pushPointLight(sh.x, sh.y, 2.6f, 0.38f, 0.88f, 1.0f, 36f);
+            if (!sh.used) pushPointLight(sh.x, sh.y, 2.6f, 0.38f, 0.88f, 1.0f, 16f);
         }
     }
 
@@ -605,7 +616,7 @@ public class World3DRenderer implements Disposable {
                     .scale(sc, sc, sc);
                 modelBatch.render(inst);
                 Color lc = bucketColor(cb);
-                pushPointLight(fx.x, fx.y, 2.2f, lc.r, lc.g, lc.b, 32f * fadeAlpha);
+                pushPointLight(fx.x, fx.y, 2.8f, lc.r, lc.g, lc.b, 14f * fadeAlpha);
             }
         }
 
@@ -613,12 +624,13 @@ public class World3DRenderer implements Disposable {
             for (GameEntities.Shard3DParticle sh : shards) {
                 float p = Math.max(0f, sh.life / sh.maxLife);
                 float sc = sh.size * (0.4f + p * 0.6f);
-                propIceLance.transform.idt()
+                ModelInstance sm = colorBucket(sh.colorRgba) == 3 ? propRedShard : propIceLance;
+                sm.transform.idt()
                     .translate(sh.x * Hero3DRig.WORLD_SCALE, sh.y3D, -sh.y * Hero3DRig.WORLD_SCALE)
-                    .rotate(Vector3.Y, sh.life * 320f)
-                    .rotate(Vector3.X, sh.life * 220f)
+                    .rotate(Vector3.Y, sh.life * 340f)
+                    .rotate(Vector3.X, sh.life * 240f)
                     .scale(sc, sc, sc);
-                modelBatch.render(propIceLance, env);
+                modelBatch.render(sm, env);
             }
         }
     }
@@ -627,12 +639,12 @@ public class World3DRenderer implements Disposable {
         int r = (rgba >>> 24) & 0xFF;
         int g = (rgba >>> 16) & 0xFF;
         int b = (rgba >>> 8) & 0xFF;
-        if (r > 215 && g > 190 && b < 130) return 2; // Gold
-        if (r > 215 && b < 115) return 1;            // Fire / Ember
-        if (r > 200 && b > 90 && g < 110) return 3;  // Crimson / Blood
-        if (b > 200 && g > 190 && r < 140) return 0; // Ice / Frost
-        if (g > 200 && r < 150) return 4;            // Emerald / Healing
-        return 5;                                    // Violet / Arcane
+        if (r > 165 && r > g * 1.85f && r > b * 1.25f) return 3; // Sanguine Crimson / Blood Red
+        if (r > 215 && g > 190 && b < 130) return 2;              // Gold
+        if (r > 205 && b < 115) return 1;                         // Fire / Ember
+        if (b > 200 && g > 180 && r < 145) return 0;              // Ice / Frost
+        if (g > 200 && r < 150) return 4;                         // Emerald / Healing
+        return 5;                                                 // Violet / Arcane
     }
 
     private static int bucketRgba(int cb) {
@@ -687,6 +699,9 @@ public class World3DRenderer implements Disposable {
 
     @Override
     public void dispose() {
+        disposed = true;
+        shadowsActive = false;
+        if (env != null) env.shadowMap = null;
         disposeChunks();
         lootModelCache.clear();
         vfx3dPool.clear();

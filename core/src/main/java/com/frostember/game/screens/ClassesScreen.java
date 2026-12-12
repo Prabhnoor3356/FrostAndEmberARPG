@@ -52,6 +52,7 @@ public class ClassesScreen extends ScreenAdapter {
     private float orbitPitchDeg = 20f;
     private int previewSkillIdx = 0;
     private float animTime = 0f;
+    private boolean screenDisposed = false;
 
     public ClassesScreen(FrostEmberGame game) {
         this.game = game;
@@ -292,6 +293,7 @@ public class ClassesScreen extends ScreenAdapter {
 
     @Override
     public void render(float dt) {
+        if (screenDisposed) return;
         animTime += dt;
         hero.updateTimers(dt);
         combatFx.updateVfx(dt);
@@ -300,12 +302,13 @@ public class ClassesScreen extends ScreenAdapter {
         Gdx.gl.glClearColor(0.05f, 0.08f, 0.14f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
-        world3d.updateOrbitCamera(hero.x + 28f, hero.y, 1.32f, orbitPitchDeg, orbitYawDeg, 0f, 0f, null);
+        float dynZoom = Math.max(0.85f, 1.32f - combatFx.camZoomPulse);
+        world3d.updateOrbitCamera(hero.x + 28f, hero.y, dynZoom, orbitPitchDeg, orbitYawDeg, 0f, 0f, null);
         world3d.configureFrameLights(
             game.save.realTimeShadows, game.save.dynamicLights, true,
             hero.x, hero.y, hero.getActiveWeapon(game.save).defaultElement, animTime
         );
-        world3d.pushPointLight(hero.x - 16f, hero.y + 18f, 3.8f, 0.42f, 0.85f, 1.0f, 48f);
+        world3d.pushPointLight(hero.x - 16f, hero.y + 18f, 4.5f, 0.42f, 0.85f, 1.0f, 15f);
 
         Gdx.gl.glViewport(0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         world3d.modelBatch.begin(world3d.cam);
@@ -318,12 +321,13 @@ public class ClassesScreen extends ScreenAdapter {
             hero.comboStep, false, hero.dashTimer > 0f, hero.stats.canFly, hero.hitFlashTimer, animTime
         );
         showcaseRig.render(world3d.modelBatch, world3d.env);
+        showcaseRig.renderAfterimages(world3d.modelBatch, world3d.env, combatFx.afterimages, 1.42f);
         world3d.render3DVfxAndSpells(combatFx.telegraphs, combatFx.projectiles, combatFx.vfx3d, combatFx.shards3d, animTime);
         world3d.modelBatch.end();
 
         stage.getViewport().apply();
         stage.act(dt);
-        stage.draw();
+        if (!screenDisposed) stage.draw();
     }
 
     @Override
@@ -334,6 +338,8 @@ public class ClassesScreen extends ScreenAdapter {
 
     @Override
     public void dispose() {
+        if (screenDisposed) return;
+        screenDisposed = true;
         stage.dispose();
         world3d.dispose();
     }

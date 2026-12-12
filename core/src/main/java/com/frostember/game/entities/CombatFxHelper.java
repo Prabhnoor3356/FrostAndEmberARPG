@@ -73,6 +73,7 @@ public class CombatFxHelper {
 
     public float screenShakeTimer = 0f;
     public float screenShakeStrength = 0f;
+    public float camZoomPulse = 0f;
 
     public CombatFxHelper(FrostEmberGame game) {
         this.game = game;
@@ -254,10 +255,12 @@ public class CombatFxHelper {
                 addShake(3.2f, 0.12f);
             }
         } else {
+            boolean isVamp = (save.selectedRace == RaceType.VAMPIRE);
+            int swingColor = isVamp ? 0xE11D48FF : el.colorRgba;
             HeroController.ActionAnimKind actKind = isFinisher
-                ? HeroController.ActionAnimKind.LEAP_SLAM
+                ? (isVamp ? HeroController.ActionAnimKind.SANGUINE_TEAR : HeroController.ActionAnimKind.LEAP_SLAM)
                 : (step == 1 ? HeroController.ActionAnimKind.SLASH_1 : HeroController.ActionAnimKind.SLASH_0);
-            hero.triggerAction(actKind, isFinisher ? 0.42f : 0.24f);
+            hero.triggerAction(actKind, isFinisher ? (isVamp ? 0.56f : 0.46f) : 0.28f);
             game.audio.play(el == ElementType.FIRE_MELEE ? ProceduralAudio.Sfx.FIRE_SLASH : ProceduralAudio.Sfx.SLASH);
             game.hdAssets.playHdSfx(isFinisher ? 7 : (el == ElementType.FIRE_MELEE ? 4 : 2), 1.0f);
             float arcRadius = wpn.baseRange * (isFinisher ? 1.28f : 1.0f);
@@ -270,26 +273,28 @@ public class CombatFxHelper {
                 fxId, hitX, hitY,
                 arcRadius * (isFinisher ? 2.1f : 1.6f),
                 deg + (step == 1 ? 180f : 0f),
-                0.30f, el.colorRgba
+                0.30f, swingColor
             );
             spawnVfx3D(
-                GameEntities.Vfx3DEffect.Kind.SLASH_CRESCENT,
+                isVamp && isFinisher ? GameEntities.Vfx3DEffect.Kind.SANGUINE_CLAW : GameEntities.Vfx3DEffect.Kind.SLASH_CRESCENT,
                 hitX, hitY, 1.4f,
                 deg, step == 1 ? 165f : 14f,
-                0.85f, isFinisher ? 2.15f : 1.50f, 0.26f, step == 1 ? -460f : 460f, el.colorRgba, false
+                0.90f, isFinisher ? 2.35f : 1.55f, isFinisher ? 0.38f : 0.28f, step == 1 ? -460f : 460f, swingColor, false
             );
 
             if (isFinisher) {
-                hero.hitStopTimer = 0.035f;
-                addShake(4.2f, 0.15f);
-                addFloatingText("FINISHER!", hero.x, hero.y + 38f, el.colorRgba, 1.05f);
+                hero.hitStopTimer = 0.04f;
+                addShake(4.8f, 0.16f);
+                camZoomPulse = Math.max(camZoomPulse, 0.06f);
+                addFloatingText(isVamp ? "SCARLET RIP!" : "FINISHER!", hero.x, hero.y + 38f, swingColor, 1.10f);
                 spawnVfx3D(
-                    el == ElementType.FIRE_MELEE ? GameEntities.Vfx3DEffect.Kind.FIRE_PILLAR : GameEntities.Vfx3DEffect.Kind.DOME_BURST,
-                    hitX, hitY, 0.05f, deg, 0f, 0.6f, 2.2f, 0.38f, 240f, el.colorRgba, false
+                    isVamp ? GameEntities.Vfx3DEffect.Kind.RING_SHOCKWAVE
+                        : (el == ElementType.FIRE_MELEE ? GameEntities.Vfx3DEffect.Kind.FIRE_PILLAR : GameEntities.Vfx3DEffect.Kind.DOME_BURST),
+                    hitX, hitY, 0.06f, deg, 0f, 0.7f, 2.35f, 0.42f, 240f, swingColor, false
                 );
-                spawnShards3D(hitX, hitY, 0.8f, 12, 220f, el.colorRgba, 0.65f);
+                spawnShards3D(hitX, hitY, 0.8f, 14, 230f, swingColor, 0.68f);
             } else {
-                spawnShards3D(hitX, hitY, 1.1f, 5, 145f, el.colorRgba, 0.45f);
+                spawnShards3D(hitX, hitY, 1.1f, 6, 155f, swingColor, 0.48f);
             }
 
             if (enemies != null && targetCb != null) {
@@ -389,22 +394,51 @@ public class CombatFxHelper {
             || (save.selectedRace == RaceType.ANGEL && slot == 2);
 
         HeroController.ActionAnimKind skillAct;
-        if (info.element == ElementType.SHIELD || (save.selectedRace == RaceType.SHARK && slot == 3) || (save.selectedRace == RaceType.ANGEL && slot == 3)) {
+        float actDur;
+        if (save.selectedRace == RaceType.VAMPIRE) {
+            if (slot == 0) {
+                skillAct = HeroController.ActionAnimKind.SANGUINE_DRAIN;
+                actDur = 0.72f;
+            } else if (slot == 1) {
+                skillAct = HeroController.ActionAnimKind.SANGUINE_TEAR;
+                actDur = 0.82f;
+            } else if (slot == 2) {
+                skillAct = HeroController.ActionAnimKind.SANGUINE_DEVOUR;
+                actDur = 0.90f;
+            } else {
+                skillAct = HeroController.ActionAnimKind.SANGUINE_TEAR;
+                actDur = 0.76f;
+            }
+        } else if (info.element == ElementType.SHIELD || (save.selectedRace == RaceType.SHARK && slot == 3) || (save.selectedRace == RaceType.ANGEL && slot == 3)) {
             skillAct = HeroController.ActionAnimKind.SHIELD_BASH;
-        } else if (info.shortTag.equals("WHIRL") || info.shortTag.equals("NOVA") || slot == 2 || (save.selectedRace == RaceType.VAMPIRE && slot == 1)) {
+            actDur = 0.68f;
+        } else if (info.shortTag.equals("WHIRL") || info.shortTag.equals("NOVA") || slot == 2) {
             skillAct = HeroController.ActionAnimKind.WHIRLWIND_SPIN;
+            actDur = 0.84f;
         } else if (isDashMove) {
             skillAct = HeroController.ActionAnimKind.DASH_BLITZ;
+            actDur = 0.64f;
         } else if (info.element == ElementType.ICE_MAGIC || (save.selectedRace == RaceType.ANGEL && slot == 1)) {
             skillAct = HeroController.ActionAnimKind.STAFF_SUMMON;
+            actDur = 0.72f;
         } else {
             skillAct = HeroController.ActionAnimKind.LEAP_SLAM;
+            actDur = 0.74f;
         }
-        hero.triggerAction(skillAct, skillAct == HeroController.ActionAnimKind.WHIRLWIND_SPIN ? 0.56f : 0.46f);
+        hero.triggerAction(skillAct, actDur);
         if (isDashMove) {
-            spawnDashAfterimage(hero, 0.35f);
+            for (int g = 0; g < 3; g++) {
+                float gx = hero.x - (float) Math.cos(hero.aimAngle) * (g * 22f);
+                float gy = hero.y - (float) Math.sin(hero.aimAngle) * (g * 22f);
+                afterimages.add(new GameEntities.AfterimageGhost(
+                    gx, gy, deg, 0.36f + g * 0.08f,
+                    save.selectedRace == RaceType.VAMPIRE ? 0xE11D48FF : save.selectedRace.colorRgba
+                ));
+            }
         }
+        camZoomPulse = Math.max(camZoomPulse, 0.10f);
 
+        int fxCol = (save.selectedRace == RaceType.VAMPIRE) ? 0xE11D48FF : info.element.colorRgba;
         if (info.element == ElementType.ICE_MAGIC && info.radiusOrRange >= 250f) {
             game.audio.play(ProceduralAudio.Sfx.ICE_CAST);
             game.hdAssets.playHdSfx(20 + slot, 1.0f);
@@ -426,28 +460,53 @@ public class CombatFxHelper {
                     ElementType.ICE_MAGIC, true, piercing, freeze, true, crit
                 ));
             }
-            spawnHdVfx(vfxIdx, hero.x, hero.y, 130f, deg, 0.36f, info.element.colorRgba);
-            spawnVfx3D(GameEntities.Vfx3DEffect.Kind.ICE_ERUPTION, hero.x, hero.y, 0.05f, deg, 0f, 0.8f, 2.3f, 0.48f, 260f, 0x4FE8FFFF, false);
-            spawnVfx3D(GameEntities.Vfx3DEffect.Kind.VORTEX_TORNADO, hero.x, hero.y, 0.05f, deg, 0f, 0.7f, 1.8f, 0.52f, 440f, 0x4FE8FFFF, false);
-            spawnShards3D(hero.x, hero.y, 1.2f, 12, 230f, 0x4FE8FFFF, 0.6f);
+            spawnHdVfx(vfxIdx, hero.x, hero.y, 130f, deg, 0.36f, fxCol);
+            spawnVfx3D(GameEntities.Vfx3DEffect.Kind.ICE_ERUPTION, hero.x, hero.y, 0.05f, deg, 0f, 0.9f, 2.7f, 0.62f, 260f, fxCol, false);
+            spawnVfx3D(GameEntities.Vfx3DEffect.Kind.VORTEX_TORNADO, hero.x, hero.y, 0.05f, deg, 0f, 0.8f, 2.2f, 0.68f, 480f, fxCol, false);
+            spawnVfx3D(GameEntities.Vfx3DEffect.Kind.RING_SHOCKWAVE, hero.x, hero.y, 0.08f, deg, 0f, 0.8f, 2.5f, 0.55f, 220f, fxCol, false);
+            spawnShards3D(hero.x, hero.y, 1.2f, 16, 250f, fxCol, 0.65f);
         } else {
             boolean radial = (slot >= 2 || info.shortTag.equals("WHIRL") || info.shortTag.equals("NOVA"));
             game.audio.play(info.element == ElementType.ICE_MAGIC ? ProceduralAudio.Sfx.SHATTER : ProceduralAudio.Sfx.FIRE_SLASH);
             game.hdAssets.playHdSfx(24 + vfxIdx, 1.0f);
-            addShake(5f, 0.18f);
+            addShake(5.5f, 0.22f);
 
             float fxX = radial ? hero.x : hero.x + (float) Math.cos(hero.aimAngle) * info.radiusOrRange * 0.4f;
             float fxY = radial ? hero.y : hero.y + (float) Math.sin(hero.aimAngle) * info.radiusOrRange * 0.4f;
-            spawnHdVfx(vfxIdx, fxX, fxY, info.radiusOrRange * 2.1f, deg, 0.38f, info.element.colorRgba);
+            spawnHdVfx(vfxIdx, fxX, fxY, info.radiusOrRange * 2.1f, deg, 0.42f, fxCol);
 
-            GameEntities.Vfx3DEffect.Kind primaryKind = (skillAct == HeroController.ActionAnimKind.WHIRLWIND_SPIN)
-                ? GameEntities.Vfx3DEffect.Kind.VORTEX_TORNADO
-                : (info.element == ElementType.ICE_MAGIC ? GameEntities.Vfx3DEffect.Kind.ICE_ERUPTION
-                : (info.element == ElementType.FIRE_MELEE ? GameEntities.Vfx3DEffect.Kind.FIRE_PILLAR : GameEntities.Vfx3DEffect.Kind.DOME_BURST));
-            float endSc = Math.max(1.8f, info.radiusOrRange * Hero3DRig.WORLD_SCALE * 0.72f);
-            spawnVfx3D(primaryKind, fxX, fxY, 0.05f, deg, 0f, 0.7f, endSc, 0.50f, 360f, info.element.colorRgba, false);
-            spawnVfx3D(GameEntities.Vfx3DEffect.Kind.SLASH_CRESCENT, fxX, fxY, 1.3f, deg, 0f, 1.0f, endSc * 1.15f, 0.40f, 540f, info.element.colorRgba, false);
-            spawnShards3D(fxX, fxY, 1.0f, 16, 260f, info.element.colorRgba, 0.68f);
+            float endSc = Math.max(2.2f, info.radiusOrRange * Hero3DRig.WORLD_SCALE * 0.82f);
+            if (save.selectedRace == RaceType.VAMPIRE) {
+                if (slot == 0) {
+                    // Sanguine Drain: helical crimson siphon whip + shockwave
+                    spawnVfx3D(GameEntities.Vfx3DEffect.Kind.SANGUINE_TENDRIL, hero.x, hero.y, 1.45f, deg, 0f, 1.1f, 2.55f, 0.65f, 0f, fxCol, false);
+                    spawnVfx3D(GameEntities.Vfx3DEffect.Kind.RING_SHOCKWAVE, fxX, fxY, 0.08f, deg, 0f, 0.8f, 2.6f, 0.56f, 260f, fxCol, false);
+                } else if (slot == 1) {
+                    // Scarlet Tear: triple fanned Sanguine Claw demon slashes!
+                    spawnVfx3D(GameEntities.Vfx3DEffect.Kind.SANGUINE_CLAW, fxX, fxY, 1.35f, deg, 12f, 1.15f, endSc * 1.18f, 0.65f, 180f, fxCol, false);
+                    spawnVfx3D(GameEntities.Vfx3DEffect.Kind.SANGUINE_CLAW, fxX, fxY, 1.65f, deg + 24f, -18f, 1.0f, endSc * 1.10f, 0.62f, -180f, 0xFF2050FF, false);
+                    spawnVfx3D(GameEntities.Vfx3DEffect.Kind.RING_SHOCKWAVE, fxX, fxY, 0.08f, deg, 0f, 0.9f, endSc, 0.56f, 240f, fxCol, false);
+                } else if (slot == 2) {
+                    // Devourer of Worlds: Blood Tornado + Vortex Dome + Helical Tendril
+                    spawnVfx3D(GameEntities.Vfx3DEffect.Kind.VORTEX_TORNADO, hero.x, hero.y, 0.05f, deg, 0f, 1.0f, endSc * 1.25f, 0.78f, 620f, fxCol, false);
+                    spawnVfx3D(GameEntities.Vfx3DEffect.Kind.DOME_BURST, hero.x, hero.y, 0.1f, 0f, 0f, 1.0f, endSc * 1.4f, 0.70f, 240f, fxCol, false);
+                    spawnVfx3D(GameEntities.Vfx3DEffect.Kind.RING_SHOCKWAVE, hero.x, hero.y, 0.08f, 0f, 0f, 1.0f, endSc * 1.25f, 0.64f, 320f, fxCol, false);
+                } else {
+                    // Nocturne Feast: Swirling crimson aura + crossed Sanguine Claws
+                    spawnVfx3D(GameEntities.Vfx3DEffect.Kind.VORTEX_TORNADO, hero.x, hero.y, 0.05f, deg, 0f, 0.9f, 2.8f, 0.72f, 520f, fxCol, false);
+                    spawnVfx3D(GameEntities.Vfx3DEffect.Kind.SANGUINE_CLAW, hero.x, hero.y, 1.55f, deg, 22f, 1.1f, 2.65f, 0.62f, 340f, fxCol, false);
+                    spawnVfx3D(GameEntities.Vfx3DEffect.Kind.RING_SHOCKWAVE, hero.x, hero.y, 0.08f, deg, 0f, 0.8f, 2.75f, 0.60f, 220f, fxCol, false);
+                }
+            } else {
+                GameEntities.Vfx3DEffect.Kind primaryKind = (skillAct == HeroController.ActionAnimKind.WHIRLWIND_SPIN)
+                    ? GameEntities.Vfx3DEffect.Kind.VORTEX_TORNADO
+                    : (info.element == ElementType.ICE_MAGIC ? GameEntities.Vfx3DEffect.Kind.ICE_ERUPTION
+                    : (info.element == ElementType.FIRE_MELEE ? GameEntities.Vfx3DEffect.Kind.FIRE_PILLAR : GameEntities.Vfx3DEffect.Kind.DOME_BURST));
+                spawnVfx3D(primaryKind, fxX, fxY, 0.05f, deg, 0f, 0.85f, endSc * 1.15f, 0.66f, 420f, fxCol, false);
+                spawnVfx3D(GameEntities.Vfx3DEffect.Kind.SLASH_CRESCENT, fxX, fxY, 1.4f, deg, 0f, 1.05f, endSc * 1.25f, 0.54f, 560f, fxCol, false);
+                spawnVfx3D(GameEntities.Vfx3DEffect.Kind.RING_SHOCKWAVE, fxX, fxY, 0.08f, deg, 0f, 0.8f, endSc * 1.1f, 0.56f, 280f, fxCol, false);
+            }
+            spawnShards3D(fxX, fxY, 1.1f, 18, 280f, fxCol, 0.72f);
 
             if (enemies != null && targetCb != null) {
                 float cosA = (float) Math.cos(hero.aimAngle);
@@ -530,24 +589,35 @@ public class CombatFxHelper {
                 break;
         }
 
+        int ultCol = (save.selectedRace == RaceType.VAMPIRE) ? 0xE11D48FF : el.colorRgba;
         addFloatingText(title, hero.x, hero.y + 46f, 0xFACC15FF, 1.55f);
-        spawnHdVfx(24 + save.selectedRace.ordinal(), hero.x, hero.y, radius * 2.3f, 0f, 0.65f, el.colorRgba);
-        spawnParticles(hero.x, hero.y, 32, el.colorRgba, 280f, 8f);
+        spawnHdVfx(24 + save.selectedRace.ordinal(), hero.x, hero.y, radius * 2.3f, 0f, 0.65f, ultCol);
+        spawnParticles(hero.x, hero.y, 32, ultCol, 280f, 8f);
+        camZoomPulse = Math.max(camZoomPulse, 0.18f);
 
-        hero.triggerAction(HeroController.ActionAnimKind.ULTIMATE_ASCEND, 0.72f);
-        spawnVfx3D(GameEntities.Vfx3DEffect.Kind.DOME_BURST, hero.x, hero.y, 0.05f, 0f, 0f, 1.1f, 4.9f, 0.72f, 220f, el.colorRgba, false);
-        spawnVfx3D(GameEntities.Vfx3DEffect.Kind.VORTEX_TORNADO, hero.x, hero.y, 0.05f, 0f, 0f, 1.2f, 3.8f, 0.78f, 540f, 0xFACC15FF, false);
-        spawnVfx3D(
-            el == ElementType.ICE_MAGIC ? GameEntities.Vfx3DEffect.Kind.ICE_ERUPTION : GameEntities.Vfx3DEffect.Kind.FIRE_PILLAR,
-            hero.x, hero.y, 0.05f, 0f, 0f, 1.4f, 4.2f, 0.75f, 300f, el.colorRgba, false
-        );
+        hero.triggerAction(HeroController.ActionAnimKind.ULTIMATE_ASCEND, 0.96f);
+        spawnVfx3D(GameEntities.Vfx3DEffect.Kind.DOME_BURST, hero.x, hero.y, 0.05f, 0f, 0f, 1.2f, 5.1f, 0.90f, 220f, ultCol, false);
+        spawnVfx3D(GameEntities.Vfx3DEffect.Kind.RING_SHOCKWAVE, hero.x, hero.y, 0.08f, 0f, 0f, 1.2f, 4.6f, 0.86f, 340f, ultCol, false);
+        spawnVfx3D(GameEntities.Vfx3DEffect.Kind.VORTEX_TORNADO, hero.x, hero.y, 0.05f, 0f, 0f, 1.2f, 4.1f, 0.92f, 580f, save.selectedRace == RaceType.VAMPIRE ? 0xE11D48FF : 0xFACC15FF, false);
+        if (save.selectedRace == RaceType.VAMPIRE) {
+            for (int c = 0; c < 3; c++) {
+                float ca = (float) Math.toDegrees(hero.aimAngle) + c * 120f;
+                spawnVfx3D(GameEntities.Vfx3DEffect.Kind.SANGUINE_CLAW, hero.x, hero.y, 1.5f, ca, 16f, 1.3f, 4.0f, 0.85f, 260f, 0xE11D48FF, false);
+                spawnVfx3D(GameEntities.Vfx3DEffect.Kind.SANGUINE_TENDRIL, hero.x, hero.y, 1.4f, ca, 0f, 1.2f, 3.2f, 0.82f, 200f, 0xE11D48FF, false);
+            }
+        } else {
+            spawnVfx3D(
+                el == ElementType.ICE_MAGIC ? GameEntities.Vfx3DEffect.Kind.ICE_ERUPTION : GameEntities.Vfx3DEffect.Kind.FIRE_PILLAR,
+                hero.x, hero.y, 0.05f, 0f, 0f, 1.4f, 4.4f, 0.88f, 320f, ultCol, false
+            );
+        }
         for (int m = 0; m < 3; m++) {
             float ma = hero.aimAngle + m * 2.094f;
             float mx = hero.x + (float) Math.cos(ma) * 90f;
             float my = hero.y + (float) Math.sin(ma) * 90f;
-            spawnVfx3D(GameEntities.Vfx3DEffect.Kind.METEOR_DROP, mx, my, 0.2f, 0f, 0f, 1.3f, 2.2f, 0.56f, 360f, el.colorRgba, true);
+            spawnVfx3D(GameEntities.Vfx3DEffect.Kind.METEOR_DROP, mx, my, 0.2f, 0f, 0f, 1.3f, 2.4f, 0.65f, 360f, ultCol, true);
         }
-        spawnShards3D(hero.x, hero.y, 1.8f, 28, 340f, el.colorRgba, 0.85f);
+        spawnShards3D(hero.x, hero.y, 1.8f, 32, 350f, ultCol, 0.88f);
 
         float ultDmg = (el == ElementType.ICE_MAGIC ? hero.stats.magic : hero.getEffectiveAttack()) * 3.6f;
         if (enemies != null && targetCb != null) {
@@ -615,6 +685,9 @@ public class CombatFxHelper {
         if (screenShakeTimer > 0f) {
             screenShakeTimer -= dt;
             if (screenShakeTimer <= 0f) screenShakeStrength = 0f;
+        }
+        if (camZoomPulse > 0f) {
+            camZoomPulse = Math.max(0f, camZoomPulse - dt * 0.42f);
         }
 
         Iterator<UhdAnimVfx> hit = hdVfx.iterator();

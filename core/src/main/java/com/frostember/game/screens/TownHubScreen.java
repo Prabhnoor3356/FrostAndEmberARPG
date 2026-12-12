@@ -54,6 +54,7 @@ public class TownHubScreen extends ScreenAdapter {
     private final Vector2 moveWorld = new Vector2();
 
     private float animTime = 0f;
+    private boolean screenDisposed = false;
     private Window storyPortalModal;
     private String nearStation = "";
 
@@ -261,8 +262,10 @@ public class TownHubScreen extends ScreenAdapter {
 
     @Override
     public void render(float dt) {
+        if (screenDisposed) return;
         animTime += dt;
         hud.update(dt, hero, game.save);
+        if (screenDisposed) return;
         if (hud.resetCamRequested) {
             hud.resetCamRequested = false;
             world3d.camYawDeg = 0f;
@@ -385,6 +388,7 @@ public class TownHubScreen extends ScreenAdapter {
         world3d.renderHubStation("PORTAL", portalX, portalY, animTime);
         dummyRig.updateAndRender(world3d.modelBatch, world3d.env, dummyList.get(0), hero.x, hero.y, animTime);
         heroRig.render(world3d.modelBatch, world3d.env);
+        heroRig.renderAfterimages(world3d.modelBatch, world3d.env, fx.afterimages, 1.0f);
         world3d.renderPet3D(game.save.equippedPet, hero.petX, hero.petY, (float) Math.toDegrees(hero.aimAngle), animTime);
         world3d.render3DVfxAndSpells(fx.telegraphs, fx.projectiles, fx.vfx3d, fx.shards3d, animTime);
         world3d.modelBatch.end();
@@ -427,6 +431,8 @@ public class TownHubScreen extends ScreenAdapter {
 
     @Override
     public void dispose() {
+        if (screenDisposed) return;
+        screenDisposed = true;
         hud.dispose();
         world3d.dispose();
         game.assets3d.clearTextureCache();

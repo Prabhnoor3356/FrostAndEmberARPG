@@ -56,6 +56,7 @@ public class PvPArenaScreen extends ScreenAdapter {
     private Label lblLobbyStatus;
     private TextField tfHost, tfPort, tfName;
     private boolean inArena = false;
+    private boolean screenDisposed = false;
 
     private ArenaMapLayout arenaMap;
     private float animTime = 0f;
@@ -269,6 +270,7 @@ public class PvPArenaScreen extends ScreenAdapter {
 
     @Override
     public void render(float dt) {
+        if (screenDisposed) return;
         animTime += dt;
 
         if (!inArena) {
@@ -292,7 +294,7 @@ public class PvPArenaScreen extends ScreenAdapter {
                 game.batch.end();
             }
             lobbyStage.act(dt);
-            lobbyStage.draw();
+            if (!screenDisposed) lobbyStage.draw();
             return;
         }
 
@@ -592,7 +594,12 @@ public class PvPArenaScreen extends ScreenAdapter {
         for (MultiplayerClient.RemotePlayer rp : client.players.values()) {
             if (rp.hp > 0f) {
                 Hero3DRig rig = playerRigs.get(rp.id);
-                if (rig != null) rig.render(world3d.modelBatch, world3d.env);
+                if (rig != null) {
+                    rig.render(world3d.modelBatch, world3d.env);
+                    if (rp.id == client.localPlayerId) {
+                        rig.renderAfterimages(world3d.modelBatch, world3d.env, fx.afterimages, 1.0f);
+                    }
+                }
             }
         }
         world3d.render3DVfxAndSpells(fx.telegraphs, fx.projectiles, fx.vfx3d, fx.shards3d, animTime);
@@ -707,6 +714,8 @@ public class PvPArenaScreen extends ScreenAdapter {
 
     @Override
     public void dispose() {
+        if (screenDisposed) return;
+        screenDisposed = true;
         playerRigs.clear();
         client.disconnect();
         lobbyStage.dispose();

@@ -65,10 +65,10 @@ public class EnemyBoss3DRig {
         if (legL != null) legL.rotation.setEulerAngles(0f, 0f, stride);
         if (legR != null) legR.rotation.setEulerAngles(0f, 0f, -stride);
 
-        float swing = en.attackCooldown < 0.35f ? 52f : (float) Math.sin(animTime * 4f) * 16f;
+        float swing = en.attackCooldown < 0.45f ? 115f : (float) Math.sin(animTime * 4f) * 22f;
         if (armR != null) armR.rotation.setEulerAngles(0f, 0f, swing);
-        if (armL != null) armL.rotation.setEulerAngles(0f, 0f, -stride * 0.6f);
-        if (torso != null) torso.rotation.setEulerAngles(0f, 0f, en.attackCooldown < 0.35f ? -14f : 0f);
+        if (armL != null) armL.rotation.setEulerAngles(0f, 0f, en.attackCooldown < 0.45f ? 85f : -stride * 0.6f);
+        if (torso != null) torso.rotation.setEulerAngles(0f, 0f, en.attackCooldown < 0.45f ? -24f : 0f);
         if (head != null) head.rotation.setEulerAngles(0f, 0f, (float) Math.sin(animTime * 3.5f) * 5f);
 
         if (wingL != null && wingR != null) {
@@ -78,17 +78,17 @@ public class EnemyBoss3DRig {
         }
 
         if (en.hitFlashTimer > 0f) {
-            tmpEmissive.set(1.0f, 0.18f, 0.15f, 1f);
+            tmpEmissive.set(0.95f, 0.16f, 0.14f, 1f);
         } else if (en.freezeTimer > 0f) {
-            tmpEmissive.set(0.25f, 0.88f, 1.0f, 1f);
+            tmpEmissive.set(0.20f, 0.72f, 0.92f, 1f);
         } else if (en.chillTimer > 0f) {
-            tmpEmissive.set(0.18f, 0.55f, 0.85f, 1f);
+            tmpEmissive.set(0.12f, 0.36f, 0.65f, 1f);
         } else if (en.burnTimer > 0f || (isBoss && en.bossPhase == 2)) {
-            tmpEmissive.set(0.95f, 0.35f, 0.08f, 1f);
+            tmpEmissive.set(0.75f, 0.25f, 0.06f, 1f);
         } else if (isBoss) {
-            tmpEmissive.set(0.22f, 0.20f, 0.32f, 1f);
+            tmpEmissive.set(0.08f, 0.06f, 0.14f, 1f);
         } else {
-            tmpEmissive.set(0.08f, 0.10f, 0.14f, 1f);
+            tmpEmissive.set(0.02f, 0.03f, 0.04f, 1f);
         }
 
         for (Material m : inst.materials) {

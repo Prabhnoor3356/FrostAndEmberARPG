@@ -237,6 +237,78 @@ static void mesh_add_bevel_box(
     }
 }
 
+// Smooth curved stone/metal arch spanning Z around center.x (for Portals, Forges, Ribs)
+static void mesh_add_curved_arch(
+    F3dMesh *ms, Vec3 base_center, float span_z, float arch_h, float depth_x, float tube_r,
+    int segs, float r, float g, float b
+) {
+    int ring_pts = 8;
+    int base = ms->vert_count;
+    int stride = ring_pts + 1;
+    for (int i = 0; i <= segs; i++) {
+        float t = (float)i / (float)segs;
+        float theta = t * (float)M_PI; // 0 (+Z side) .. PI (-Z side)
+        float cz = cosf(theta) * span_z;
+        float cy = sinf(theta) * arch_h;
+        float nz = cosf(theta);
+        float ny = sinf(theta);
+        for (int j = 0; j <= ring_pts; j++) {
+            float u = (float)j / (float)ring_pts;
+            float phi = u * 2.0f * (float)M_PI;
+            float cp = cosf(phi), sp = sinf(phi);
+            Vec3 n = v3_norm(v3(cp * depth_x, ny * sp * tube_r, nz * sp * tube_r));
+            Vec3 p = v3(
+                base_center.x + cp * depth_x,
+                base_center.y + cy + ny * sp * tube_r,
+                base_center.z + cz + nz * sp * tube_r
+            );
+            mesh_push_v(ms, p, n, u, t * 3.0f, r, g, b);
+        }
+    }
+    for (int i = 0; i < segs; i++) {
+        for (int j = 0; j < ring_pts; j++) {
+            int p0 = base + i * stride + j;
+            int p1 = p0 + 1;
+            int p2 = base + (i + 1) * stride + j;
+            int p3 = p2 + 1;
+            mesh_push_tri(ms, p0, p2, p1);
+            mesh_push_tri(ms, p1, p2, p3);
+        }
+    }
+}
+
+// Smooth curved cylindrical armor plate / visor wrapping around the hero torso or face
+static void mesh_add_curved_plate(
+    F3dMesh *ms, Vec3 center, float rad_x, float rad_z, float height,
+    float yaw_ctr, float yaw_span, float thick, int segs, float r, float g, float b
+) {
+    float hy = height * 0.5f;
+    for (int i = 0; i < segs; i++) {
+        float t0 = (float)i / (float)segs - 0.5f;
+        float t1 = (float)(i + 1) / (float)segs - 0.5f;
+        float a0 = yaw_ctr + t0 * yaw_span;
+        float a1 = yaw_ctr + t1 * yaw_span;
+        float c0 = cosf(a0), s0 = sinf(a0), c1 = cosf(a1), s1 = sinf(a1);
+        float bulge0 = 1.0f + 0.08f * cosf(t0 * (float)M_PI);
+        float bulge1 = 1.0f + 0.08f * cosf(t1 * (float)M_PI);
+        Vec3 o0b = v3(center.x + c0 * (rad_x + thick) * bulge0, center.y - hy, center.z + s0 * (rad_z + thick) * bulge0);
+        Vec3 o1b = v3(center.x + c1 * (rad_x + thick) * bulge1, center.y - hy, center.z + s1 * (rad_z + thick) * bulge1);
+        Vec3 o0t = v3(center.x + c0 * rad_x * 0.96f * bulge0, center.y + hy, center.z + s0 * rad_z * 0.96f * bulge0);
+        Vec3 o1t = v3(center.x + c1 * rad_x * 0.96f * bulge1, center.y + hy, center.z + s1 * rad_z * 0.96f * bulge1);
+        Vec3 i0b = v3(center.x + c0 * rad_x, center.y - hy, center.z + s0 * rad_z);
+        Vec3 i1b = v3(center.x + c1 * rad_x, center.y - hy, center.z + s1 * rad_z);
+        Vec3 i0t = v3(center.x + c0 * rad_x * 0.92f, center.y + hy, center.z + s0 * rad_z * 0.92f);
+        Vec3 i1t = v3(center.x + c1 * rad_x * 0.92f, center.y + hy, center.z + s1 * rad_z * 0.92f);
+        float u0 = (float)i / (float)segs, u1 = (float)(i + 1) / (float)segs;
+        mesh_add_flat_quad(ms, o0b, o1b, o1t, o0t, u0, 0, u1, 1, r, g, b);
+        mesh_add_flat_quad(ms, i1b, i0b, i0t, i1t, u0, 0, u1, 1, r * 0.7f, g * 0.7f, b * 0.7f);
+        mesh_add_flat_quad(ms, o0t, o1t, i1t, i0t, u0, 0, u1, 0.25f, r * 1.08f, g * 1.08f, b * 1.08f);
+        mesh_add_flat_quad(ms, i0b, i1b, o1b, o0b, u0, 0, u1, 0.25f, r * 0.65f, g * 0.65f, b * 0.65f);
+        if (i == 0) mesh_add_flat_quad(ms, i0b, o0b, o0t, i0t, 0, 0, 1, 1, r * 0.85f, g * 0.85f, b * 0.85f);
+        if (i == segs - 1) mesh_add_flat_quad(ms, o1b, i1b, i1t, o1t, 0, 0, 1, 1, r * 0.85f, g * 0.85f, b * 0.85f);
+    }
+}
+
 typedef struct {
     Vec3 pos;
     float rx, rz;
@@ -511,16 +583,13 @@ static void sculpt_hero_race(const char *out_path, int race) {
     };
     mesh_add_loft(pt, torso_r, 8, 18, 1, 1, 0.07f, 6);
 
-    // Layered chest breastplate, gorget collar, heavy gold belt + armored waist tassets
-    mesh_add_bevel_box(pt, v3(0.0f, 0.16f, 0), v3(0.36f, 0.08f, 0.44f), 0.03f, ar, ag, ab);
-    mesh_add_bevel_box(pt, v3(0.35f, 0.16f, 0), v3(0.09f, 0.12f, 0.16f), 0.03f, 1.0f, 0.92f, 0.55f);
-    // Side hip tassets
-    mesh_add_bevel_box(pt, v3(0.02f, -0.04f, 0.48f), v3(0.24f, 0.24f, 0.07f), 0.03f, ar * 0.95f, ag * 0.95f, ab * 0.95f);
-    mesh_add_bevel_box(pt, v3(0.02f, -0.04f, -0.48f), v3(0.24f, 0.24f, 0.07f), 0.03f, ar * 0.95f, ag * 0.95f, ab * 0.95f);
-    // Chest armor plate + glowing Heart Reactor Crystal
-    mesh_add_bevel_box(pt, v3(0.41f, 0.72f, 0), v3(0.11f, 0.26f, 0.30f), 0.05f, ar, ag, ab);
+    // Curved belt torus, sculpted hip armor tassets & contoured breastplate + glowing Reactor Crystal
+    mesh_add_torus(pt, v3(0, 0.16f, 0), 0.39f, 0.07f, 18, 6, 0, ar, ag, ab);
+    mesh_add_ellipsoid(pt, v3(0.36f, 0.16f, 0), v3(0.10f, 0.12f, 0.16f), 6, 10, 1.0f, 0.92f, 0.55f, 0, 1);
+    mesh_add_curved_plate(pt, v3(0, 0.0f, 0), 0.41f, 0.49f, 0.34f, (float)M_PI * 0.5f, 1.05f, 0.07f, 6, ar * 0.95f, ag * 0.95f, ab * 0.95f);
+    mesh_add_curved_plate(pt, v3(0, 0.0f, 0), 0.41f, 0.49f, 0.34f, -(float)M_PI * 0.5f, 1.05f, 0.07f, 6, ar * 0.95f, ag * 0.95f, ab * 0.95f);
+    mesh_add_curved_plate(pt, v3(0.03f, 0.72f, 0), 0.44f, 0.58f, 0.46f, 0.0f, 1.75f, 0.09f, 10, ar, ag, ab);
     mesh_add_crystal(pt, v3(0.50f, 0.54f, 0), 0.34f, 0.13f, 0.04f, 0, 1.0f, 1.0f, 1.0f);
-    // Gorget neck guard
     mesh_add_torus(pt, v3(0, 1.08f, 0), 0.28f, 0.075f, 16, 6, 0, ar, ag, ab);
 
     // Stacked Double-Tiered Curved Pauldrons + shoulder crests
@@ -546,18 +615,16 @@ static void sculpt_hero_race(const char *out_path, int race) {
     }
     int torsoNode = f3d_add_node(&m, "torso", root, 0, 1.18f, 0, meshTorso);
 
-    // 2. Detailed Sculpted Head, Visor Helmet, Glowing Eyes & Race Silhouettes
+    // 2. Detailed Sculpted Head, Curved Helm Visor, Glowing Eyes & Race Silhouettes
     int meshHead = f3d_add_mesh(&m, "head_mesh", matTrim);
     F3dMesh *ph = &m.meshes[meshHead];
     mesh_add_ellipsoid(ph, v3(0.02f, 0.30f, 0), v3(0.35f, 0.36f, 0.33f), 12, 16, 0.98f, 0.98f, 1.0f, 0.025f, 4);
-    // Cheek guards & Chin visor plate
-    mesh_add_bevel_box(ph, v3(0.24f, 0.16f, 0.18f), v3(0.14f, 0.10f, 0.10f), 0.03f, 0.88f, 0.90f, 0.96f);
-    mesh_add_bevel_box(ph, v3(0.24f, 0.16f, -0.18f), v3(0.14f, 0.10f, 0.10f), 0.03f, 0.88f, 0.90f, 0.96f);
-    mesh_add_bevel_box(ph, v3(0.32f, 0.12f, 0.0f), v3(0.08f, 0.08f, 0.16f), 0.02f, ar, ag, ab);
-    // Luminous Glowing Eyes + Brow Ridge
-    mesh_add_bevel_box(ph, v3(0.31f, 0.33f, 0.12f), v3(0.09f, 0.055f, 0.075f), 0.015f, 1.0f, 1.0f, 1.0f);
-    mesh_add_bevel_box(ph, v3(0.31f, 0.33f, -0.12f), v3(0.09f, 0.055f, 0.075f), 0.015f, 1.0f, 1.0f, 1.0f);
-    mesh_add_bevel_box(ph, v3(0.30f, 0.42f, 0.0f), v3(0.11f, 0.045f, 0.25f), 0.02f, ar, ag, ab);
+    // Contoured Curved Jaw Guard & Curved Brow Crown Visor
+    mesh_add_curved_plate(ph, v3(0.02f, 0.16f, 0), 0.34f, 0.31f, 0.18f, 0.0f, 2.25f, 0.05f, 8, ar, ag, ab);
+    mesh_add_curved_plate(ph, v3(0.03f, 0.42f, 0), 0.36f, 0.34f, 0.09f, 0.0f, 2.15f, 0.06f, 8, ar, ag, ab);
+    // Luminous Sculpted Glowing Eyes
+    mesh_add_ellipsoid(ph, v3(0.32f, 0.32f, 0.12f), v3(0.07f, 0.045f, 0.07f), 6, 8, 1.0f, 1.0f, 1.0f, 0, 1);
+    mesh_add_ellipsoid(ph, v3(0.32f, 0.32f, -0.12f), v3(0.07f, 0.045f, 0.07f), 6, 8, 1.0f, 1.0f, 1.0f, 0, 1);
 
     if (race == 0) { // Shark: Hydrodynamic snout helm, serrated teeth crest, giant dorsal fin
         mesh_add_ellipsoid(ph, v3(0.28f, 0.24f, 0), v3(0.32f, 0.18f, 0.26f), 10, 14, 0.96f, 0.98f, 1.0f, 0.04f, 6);
@@ -569,8 +636,8 @@ static void sculpt_hero_race(const char *out_path, int race) {
             {v3(-0.46f, 1.36f, 0), 0.02f, 0.012f, 1.0f, 1.0f, 1.0f, 0}
         };
         mesh_add_loft(ph, fin_r, 5, 12, 1, 1, 0, 1);
-    } else if (race == 1) { // Warrior: Spartan helm mohawk plume + twin curved gold-tipped war horns
-        mesh_add_bevel_box(ph, v3(-0.04f, 0.64f, 0), v3(0.34f, 0.16f, 0.07f), 0.03f, 1.0f, 0.85f, 0.28f);
+    } else if (race == 1) { // Warrior: Swept Curved Spartan Crest + Twin Curved Horns
+        mesh_add_curved_plate(ph, v3(-0.02f, 0.64f, 0), 0.34f, 0.08f, 0.20f, 0.0f, 2.2f, 0.04f, 8, 1.0f, 0.85f, 0.28f);
         for (int s = -1; s <= 1; s += 2) {
             LoftRing hr[5] = {
                 {v3(0.02f, 0.44f, s * 0.28f), 0.10f, 0.10f, 0.9f, 0.82f, 0.55f, 0},
@@ -593,10 +660,9 @@ static void sculpt_hero_race(const char *out_path, int race) {
         mesh_add_loft(ph, hat_r, 6, 16, 1, 1, 0.04f, 6);
         mesh_add_torus(ph, v3(0, 0.57f, 0), 0.39f, 0.045f, 18, 6, 0, 0.55f, 0.95f, 1.0f);
         mesh_add_crystal(ph, v3(0.35f, 0.58f, 0), 0.34f, 0.09f, 0.08f, 0.0f, 0.6f, 0.96f, 1.0f);
-    } else if (race == 3) { // Vampire: Towering gothic winged collar + obsidian-ruby crest
-        mesh_add_bevel_box(ph, v3(-0.22f, 0.14f, 0.30f), v3(0.06f, 0.40f, 0.20f), 0.025f, 0.96f, 0.26f, 0.42f);
-        mesh_add_bevel_box(ph, v3(-0.22f, 0.14f, -0.30f), v3(0.06f, 0.40f, 0.20f), 0.025f, 0.96f, 0.26f, 0.42f);
-        mesh_add_crystal(ph, v3(0.06f, 0.64f, 0), 0.34f, 0.11f, 0, 0, 1.0f, 0.26f, 0.46f);
+    } else if (race == 3) { // Vampire: Curved Swept Gothic Winged Collar + Sanguine Ruby Crest
+        mesh_add_curved_plate(ph, v3(-0.08f, 0.12f, 0), 0.38f, 0.38f, 0.42f, (float)M_PI, 2.35f, 0.045f, 10, 0.96f, 0.18f, 0.34f);
+        mesh_add_crystal(ph, v3(0.06f, 0.64f, 0), 0.34f, 0.11f, 0, 0, 1.0f, 0.18f, 0.36f);
     } else if (race == 5) { // Angel: Crown diadem + radiant floating Golden Halo
         mesh_add_torus(ph, v3(0, 0.66f, 0), 0.32f, 0.04f, 18, 6, 0, 1.0f, 0.92f, 0.48f);
         mesh_add_torus(ph, v3(0, 0.90f, 0), 0.42f, 0.055f, 20, 8, 0, 1.0f, 0.96f, 0.62f);
@@ -890,63 +956,105 @@ static void sculpt_enemy_or_boss(const char *out_path, int id, int is_boss) {
 static void sculpt_environment_and_props(const char *models_dir) {
     char path[512];
 
-    // 1. Sculpted 3D Beveled Floor Slab (4.0 x 0.45 x 4.0 top at Y=0)
+    // 1. Sculpted Curved Dome Stone Medallion Floor (9x9 cushioned dome patch fitting 4x4 seamless grid!)
     {
         F3dModel m; f3d_init(&m);
         int mat = f3d_add_mat(&m, "floor", "textures/env/biome_0_floor_d.png", "textures/env/biome_0_floor_s.png", "",
-            rgb(1, 1, 1), rgb(0.55f, 0.65f, 0.78f), rgb(0, 0, 0), 22.0f);
+            rgb(1, 1, 1), rgb(0.45f, 0.55f, 0.68f), rgb(0, 0, 0), 20.0f);
         int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
         int ms = f3d_add_mesh(&m, "floor_mesh", mat);
-        mesh_add_bevel_box(&m.meshes[ms], v3(0, -0.24f, 0), v3(1.98f, 0.24f, 1.98f), 0.08f, 1.0f, 1.0f, 1.0f);
+        F3dMesh *pf = &m.meshes[ms];
+        const int gn = 8;
+        int stride = gn + 1, base = pf->vert_count;
+        for (int iz = 0; iz <= gn; iz++) {
+            float tz = (float)iz / (float)gn;
+            float z = -2.02f + tz * 4.04f;
+            float sz = sinf(tz * (float)M_PI);
+            for (int ix = 0; ix <= gn; ix++) {
+                float tx = (float)ix / (float)gn;
+                float x = -2.02f + tx * 4.04f;
+                float sx = sinf(tx * (float)M_PI);
+                float h = 0.055f * sx * sz;
+                float dx = -0.055f * ((float)M_PI / 4.04f) * cosf(tx * (float)M_PI) * sz;
+                float dz = -0.055f * ((float)M_PI / 4.04f) * sx * cosf(tz * (float)M_PI);
+                float shade = 0.88f + 0.12f * sx * sz;
+                mesh_push_v(pf, v3(x, h, z), v3_norm(v3(dx, 1.0f, dz)), tx, tz, shade, shade, shade);
+            }
+        }
+        for (int iz = 0; iz < gn; iz++) {
+            for (int ix = 0; ix < gn; ix++) {
+                int a = base + iz * stride + ix, b = a + 1, c = a + stride, d = c + 1;
+                mesh_push_tri(pf, a, c, b);
+                mesh_push_tri(pf, b, c, d);
+            }
+        }
+        mesh_add_torus(pf, v3(0, 0.01f, 0), 1.32f, 0.045f, 20, 6, 0, 0.92f, 0.96f, 1.0f);
         f3d_add_node(&m, "slab", root, 0, 0, 0, ms);
         snprintf(path, sizeof(path), "%s/env/floor.f3d", models_dir);
         f3d_save(path, &m); f3d_free(&m);
     }
 
-    // 2. Sculpted 3D Dungeon Wall Block with Cornice & Battlement Cap (4.0 x 4.8 x 4.0)
+    // 2. Sculpted Curved Cylindrical Bastion Turret Wall (overlapping curved stone towers & domed parapet crown!)
     {
         F3dModel m; f3d_init(&m);
         int mat = f3d_add_mat(&m, "wall", "textures/env/biome_0_wall_d.png", "textures/env/biome_0_wall_s.png", "",
-            rgb(1, 1, 1), rgb(0.45f, 0.55f, 0.68f), rgb(0, 0, 0), 18.0f);
+            rgb(1, 1, 1), rgb(0.45f, 0.55f, 0.68f), rgb(0, 0, 0), 22.0f);
         int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
         int ms = f3d_add_mesh(&m, "wall_mesh", mat);
-        mesh_add_bevel_box(&m.meshes[ms], v3(0, 0.35f, 0), v3(2.04f, 0.35f, 2.04f), 0.12f, 0.85f, 0.85f, 0.9f);
-        mesh_add_bevel_box(&m.meshes[ms], v3(0, 2.35f, 0), v3(1.94f, 1.85f, 1.94f), 0.14f, 1.0f, 1.0f, 1.0f);
-        mesh_add_bevel_box(&m.meshes[ms], v3(0, 4.45f, 0), v3(2.08f, 0.35f, 2.08f), 0.10f, 1.05f, 1.05f, 1.05f);
+        LoftRing wr[7] = {
+            {v3(0, 0.0f, 0), 2.18f, 2.18f, 0.82f, 0.84f, 0.88f, 0},
+            {v3(0, 0.52f, 0), 2.02f, 2.02f, 0.92f, 0.94f, 0.96f, 0},
+            {v3(0, 2.10f, 0), 1.94f, 1.94f, 1.00f, 1.00f, 1.00f, 0},
+            {v3(0, 3.85f, 0), 2.00f, 2.00f, 1.00f, 1.00f, 1.00f, 0},
+            {v3(0, 4.25f, 0), 2.20f, 2.20f, 1.04f, 1.04f, 1.05f, 0},
+            {v3(0, 4.65f, 0), 1.72f, 1.72f, 0.96f, 0.98f, 1.00f, 0},
+            {v3(0, 4.95f, 0), 0.72f, 0.72f, 0.92f, 0.94f, 0.98f, 0}
+        };
+        mesh_add_loft(&m.meshes[ms], wr, 7, 18, 0, 1, 0.04f, 8);
+        mesh_add_torus(&m.meshes[ms], v3(0, 4.28f, 0), 2.16f, 0.14f, 20, 6, 0, 0.95f, 0.98f, 1.0f);
+        mesh_add_ellipsoid(&m.meshes[ms], v3(0, 4.88f, 0), v3(1.15f, 0.58f, 1.15f), 8, 14, 0.96f, 0.98f, 1.0f, 0, 1);
         f3d_add_node(&m, "wall", root, 0, 0, 0, ms);
         snprintf(path, sizeof(path), "%s/env/wall.f3d", models_dir);
         f3d_save(path, &m); f3d_free(&m);
     }
 
-    // 3. Sculpted Fluted Stone Temple Pillar
+    // 3. Sculpted Fluted Stone Temple Pillar with Rounded Plinth & Bowl Capital
     {
         F3dModel m; f3d_init(&m);
         int mat = f3d_add_mat(&m, "pillar", "textures/env/biome_0_pillar_d.png", "textures/env/biome_0_pillar_s.png", "",
             rgb(1, 1, 1), rgb(0.65f, 0.72f, 0.82f), rgb(0, 0, 0), 26.0f);
         int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
         int ms = f3d_add_mesh(&m, "pillar_mesh", mat);
-        mesh_add_bevel_box(&m.meshes[ms], v3(0, 0.35f, 0), v3(1.45f, 0.35f, 1.45f), 0.10f, 0.9f, 0.9f, 0.95f);
-        LoftRing shaft[4] = {
-            {v3(0, 0.65f, 0), 1.05f, 1.05f, 0.95f, 0.95f, 1, 0},
-            {v3(0, 1.95f, 0), 0.92f, 0.92f, 1, 1, 1, 0},
-            {v3(0, 3.25f, 0), 0.96f, 0.96f, 1, 1, 1, 0},
-            {v3(0, 3.65f, 0), 1.15f, 1.15f, 0.95f, 0.95f, 1, 0}
+        LoftRing shaft[7] = {
+            {v3(0, 0.0f, 0), 1.52f, 1.52f, 0.86f, 0.88f, 0.92f, 0},
+            {v3(0, 0.45f, 0), 1.24f, 1.24f, 0.92f, 0.94f, 0.96f, 0},
+            {v3(0, 0.72f, 0), 1.02f, 1.02f, 0.96f, 0.98f, 1, 0},
+            {v3(0, 2.00f, 0), 0.90f, 0.90f, 1, 1, 1, 0},
+            {v3(0, 3.35f, 0), 0.96f, 0.96f, 1, 1, 1, 0},
+            {v3(0, 3.75f, 0), 1.28f, 1.28f, 0.98f, 0.98f, 1, 0},
+            {v3(0, 4.15f, 0), 1.54f, 1.54f, 1, 1, 1, 0}
         };
-        mesh_add_loft(&m.meshes[ms], shaft, 4, 16, 1, 1, 0.08f, 8);
-        mesh_add_bevel_box(&m.meshes[ms], v3(0, 3.95f, 0), v3(1.42f, 0.30f, 1.42f), 0.09f, 1, 1, 1);
+        mesh_add_loft(&m.meshes[ms], shaft, 7, 18, 1, 1, 0.08f, 10);
+        mesh_add_torus(&m.meshes[ms], v3(0, 0.50f, 0), 1.25f, 0.14f, 20, 8, 0, 0.95f, 0.96f, 1);
+        mesh_add_torus(&m.meshes[ms], v3(0, 3.82f, 0), 1.28f, 0.14f, 20, 8, 0, 1, 1, 1);
         f3d_add_node(&m, "pillar", root, 0, 0, 0, ms);
         snprintf(path, sizeof(path), "%s/env/pillar.f3d", models_dir);
         f3d_save(path, &m); f3d_free(&m);
     }
 
-    // 4. 3D Ice Patch & 4-Blade Floor Spike Hazard
+    // 4. Curved Ice Patch Dome & Round Trap Spike Disc
     {
         F3dModel m; f3d_init(&m);
         int mat = f3d_add_mat(&m, "ice", "textures/env/biome_0_ice_d.png", "textures/env/biome_0_ice_s.png", "textures/env/biome_0_ice_e.png",
             rgb(0.85f, 0.96f, 1.0f), rgb(1, 1, 1), rgb(0.18f, 0.65f, 0.95f), 64.0f);
         int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
         int ms = f3d_add_mesh(&m, "ice_mesh", mat);
-        mesh_add_bevel_box(&m.meshes[ms], v3(0, 0.06f, 0), v3(1.88f, 0.08f, 1.88f), 0.06f, 0.85f, 0.98f, 1.0f);
+        LoftRing ir[3] = {
+            {v3(0, 0.0f, 0), 1.88f, 1.88f, 0.80f, 0.94f, 1.0f, 0},
+            {v3(0, 0.08f, 0), 1.52f, 1.52f, 0.92f, 0.98f, 1.0f, 0.2f},
+            {v3(0, 0.13f, 0), 0.75f, 0.75f, 1.0f, 1.0f, 1.0f, 0.4f}
+        };
+        mesh_add_loft(&m.meshes[ms], ir, 3, 18, 0, 1, 0.12f, 5);
         mesh_add_crystal(&m.meshes[ms], v3(-1.1f, 0.05f, -1.1f), 0.72f, 0.24f, 0.1f, 0.1f, 0.8f, 0.98f, 1.0f);
         mesh_add_crystal(&m.meshes[ms], v3(1.1f, 0.05f, 0.9f), 0.56f, 0.20f, -0.1f, -0.1f, 0.8f, 0.98f, 1.0f);
         f3d_add_node(&m, "ice", root, 0, 0, 0, ms);
@@ -959,7 +1067,12 @@ static void sculpt_environment_and_props(const char *models_dir) {
             rgb(0.95f, 0.95f, 1), rgb(1, 1, 1), rgb(0.45f, 0.12f, 0.12f), 50.0f);
         int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
         int ms = f3d_add_mesh(&m, "spike_mesh", mat);
-        mesh_add_bevel_box(&m.meshes[ms], v3(0, 0.08f, 0), v3(1.75f, 0.08f, 1.75f), 0.04f, 0.45f, 0.45f, 0.50f);
+        LoftRing sr[3] = {
+            {v3(0, 0.0f, 0), 1.82f, 1.82f, 0.45f, 0.45f, 0.50f, 0},
+            {v3(0, 0.10f, 0), 1.65f, 1.65f, 0.58f, 0.58f, 0.64f, 0},
+            {v3(0, 0.14f, 0), 1.15f, 1.15f, 0.52f, 0.52f, 0.58f, 0}
+        };
+        mesh_add_loft(&m.meshes[ms], sr, 3, 18, 0, 1, 0.04f, 8);
         float off[4][2] = {{-0.8f, -0.8f}, {0.8f, -0.8f}, {-0.8f, 0.8f}, {0.8f, 0.8f}};
         for (int i = 0; i < 4; i++) {
             mesh_add_crystal(&m.meshes[ms], v3(off[i][0], 0.12f, off[i][1]), 1.15f, 0.28f, 0, 0, 1.0f, 0.88f, 0.88f);
@@ -969,7 +1082,7 @@ static void sculpt_environment_and_props(const char *models_dir) {
         f3d_save(path, &m); f3d_free(&m);
     }
 
-    // 5. Dimensional Exit Portal (Archway + Spinning Inner Ring)
+    // 5. Curved Gothic Stone Exit Portal (Fluted Columns + True Sweeping Curved Stone Arch + Spinning Vortex Torus)
     {
         F3dModel m; f3d_init(&m);
         int matArch = f3d_add_mat(&m, "arch", "textures/env/biome_0_pillar_d.png", "textures/env/biome_0_pillar_s.png", "",
@@ -978,10 +1091,24 @@ static void sculpt_environment_and_props(const char *models_dir) {
             rgb(0.4f, 0.92f, 1), rgb(1, 1, 1), rgb(0.28f, 0.88f, 1.0f), 64.0f);
         int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
         int mArch = f3d_add_mesh(&m, "arch_mesh", matArch);
-        mesh_add_bevel_box(&m.meshes[mArch], v3(0, 0.25f, 0), v3(1.4f, 0.25f, 2.8f), 0.10f, 0.85f, 0.9f, 1);
-        mesh_add_bevel_box(&m.meshes[mArch], v3(0, 2.6f, -2.1f), v3(0.55f, 2.3f, 0.55f), 0.12f, 0.95f, 0.95f, 1);
-        mesh_add_bevel_box(&m.meshes[mArch], v3(0, 2.6f, 2.1f), v3(0.55f, 2.3f, 0.55f), 0.12f, 0.95f, 0.95f, 1);
-        mesh_add_bevel_box(&m.meshes[mArch], v3(0, 4.9f, 0), v3(0.65f, 0.45f, 2.75f), 0.14f, 1, 1, 1);
+        // Round stepped stone dais + two rounded columns + sweeping semicircular arch crown!
+        LoftRing dais[3] = {
+            {v3(0, 0.0f, 0), 1.85f, 3.05f, 0.85f, 0.9f, 1, 0},
+            {v3(0, 0.32f, 0), 1.65f, 2.85f, 0.95f, 0.98f, 1, 0},
+            {v3(0, 0.42f, 0), 1.45f, 2.65f, 1, 1, 1, 0}
+        };
+        mesh_add_loft(&m.meshes[mArch], dais, 3, 20, 0, 1, 0, 1);
+        for (int s = -1; s <= 1; s += 2) {
+            LoftRing col[4] = {
+                {v3(0, 0.40f, s * 2.1f), 0.62f, 0.62f, 0.9f, 0.94f, 1, 0},
+                {v3(0, 1.50f, s * 2.1f), 0.48f, 0.48f, 0.98f, 0.98f, 1, 0},
+                {v3(0, 2.65f, s * 2.1f), 0.52f, 0.52f, 1, 1, 1, 0},
+                {v3(0, 2.95f, s * 2.1f), 0.64f, 0.64f, 1, 1, 1, 0}
+            };
+            mesh_add_loft(&m.meshes[mArch], col, 4, 14, 1, 1, 0.05f, 6);
+        }
+        mesh_add_curved_arch(&m.meshes[mArch], v3(0, 2.85f, 0), 2.10f, 2.15f, 0.58f, 0.48f, 16, 0.96f, 0.98f, 1.0f);
+        mesh_add_crystal(&m.meshes[mArch], v3(0, 5.25f, 0), 1.10f, 0.32f, 0, 0, 0.45f, 0.92f, 1.0f);
         f3d_add_node(&m, "arch", root, 0, 0, 0, mArch);
 
         int mRing = f3d_add_mesh(&m, "ring_mesh", matRing);
@@ -992,18 +1119,29 @@ static void sculpt_environment_and_props(const char *models_dir) {
         f3d_save(path, &m); f3d_free(&m);
     }
 
-    // 6. Animated Hinged Treasure Chest + Shrines + Fountain + Forge + Blue Gem
+    // 6. Barrel-Vaulted Treasure Chest & Circular Altar Shrine & Blue Gem
     {
         F3dModel m; f3d_init(&m);
         int mat = f3d_add_mat(&m, "chest", "textures/props/chest_d.png", "textures/props/chest_s.png", "textures/props/chest_e.png",
             rgb(1, 1, 1), rgb(1, 0.9f, 0.55f), rgb(0.45f, 0.35f, 0.08f), 40.0f);
         int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
         int mBase = f3d_add_mesh(&m, "base_mesh", mat);
-        mesh_add_bevel_box(&m.meshes[mBase], v3(0, 0.52f, 0), v3(0.85f, 0.52f, 1.15f), 0.08f, 0.95f, 0.85f, 0.7f);
+        LoftRing cb[4] = {
+            {v3(0, 0.0f, 0), 0.92f, 1.24f, 0.85f, 0.78f, 0.65f, 0},
+            {v3(0, 0.48f, 0), 0.86f, 1.18f, 0.95f, 0.88f, 0.72f, 0},
+            {v3(0, 0.92f, 0), 0.90f, 1.22f, 1.0f, 0.92f, 0.75f, 0},
+            {v3(0, 1.00f, 0), 0.84f, 1.16f, 0.95f, 0.88f, 0.72f, 0}
+        };
+        mesh_add_loft(&m.meshes[mBase], cb, 4, 12, 1, 1, 0.02f, 4);
+        mesh_add_ellipsoid(&m.meshes[mBase], v3(0.88f, 0.85f, 0), v3(0.10f, 0.18f, 0.14f), 6, 8, 1.0f, 0.92f, 0.35f, 0, 1);
         f3d_add_node(&m, "base", root, 0, 0, 0, mBase);
+
         int mLid = f3d_add_mesh(&m, "lid_mesh", mat);
-        mesh_add_bevel_box(&m.meshes[mLid], v3(0.45f, 0.24f, 0), v3(0.86f, 0.28f, 1.16f), 0.10f, 1, 0.92f, 0.72f);
-        f3d_add_node(&m, "lid", root, -0.45f, 1.02f, 0, mLid);
+        // Semicircular barrel-vault arch lid rotating around Z hinge!
+        mesh_add_ellipsoid(&m.meshes[mLid], v3(0.45f, 0.05f, 0), v3(0.88f, 0.54f, 1.18f), 8, 14, 1.0f, 0.92f, 0.72f, 0, 1);
+        mesh_add_torus(&m.meshes[mLid], v3(0.45f, 0.06f, 0.65f), 0.64f, 0.06f, 16, 6, 1, 1.0f, 0.90f, 0.45f);
+        mesh_add_torus(&m.meshes[mLid], v3(0.45f, 0.06f, -0.65f), 0.64f, 0.06f, 16, 6, 1, 1.0f, 0.90f, 0.45f);
+        f3d_add_node(&m, "lid", root, -0.45f, 0.98f, 0, mLid);
         snprintf(path, sizeof(path), "%s/props/chest.f3d", models_dir);
         f3d_save(path, &m); f3d_free(&m);
     }
@@ -1013,8 +1151,15 @@ static void sculpt_environment_and_props(const char *models_dir) {
             rgb(1, 1, 1), rgb(0.85f, 0.95f, 1), rgb(0.25f, 0.85f, 1), 48.0f);
         int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
         int mBase = f3d_add_mesh(&m, "base_mesh", mat);
-        mesh_add_bevel_box(&m.meshes[mBase], v3(0, 0.35f, 0), v3(1.35f, 0.35f, 1.35f), 0.10f, 0.88f, 0.92f, 1.0f);
-        mesh_add_bevel_box(&m.meshes[mBase], v3(0, 1.10f, 0), v3(0.82f, 0.48f, 0.82f), 0.08f, 0.95f, 0.96f, 1.0f);
+        LoftRing sb[5] = {
+            {v3(0, 0.0f, 0), 1.48f, 1.48f, 0.82f, 0.88f, 0.95f, 0},
+            {v3(0, 0.48f, 0), 1.28f, 1.28f, 0.92f, 0.95f, 1.0f, 0},
+            {v3(0, 0.68f, 0), 0.88f, 0.88f, 0.95f, 0.96f, 1.0f, 0},
+            {v3(0, 1.38f, 0), 0.72f, 0.72f, 1.0f, 1.0f, 1.0f, 0},
+            {v3(0, 1.56f, 0), 0.92f, 0.92f, 1.0f, 1.0f, 1.0f, 0}
+        };
+        mesh_add_loft(&m.meshes[mBase], sb, 5, 16, 1, 1, 0.03f, 8);
+        mesh_add_torus(&m.meshes[mBase], v3(0, 0.52f, 0), 1.28f, 0.09f, 18, 6, 0, 0.55f, 0.92f, 1.0f);
         f3d_add_node(&m, "pedestal", root, 0, 0, 0, mBase);
         int mCry = f3d_add_mesh(&m, "crystal_mesh", mat);
         mesh_add_crystal(&m.meshes[mCry], v3(0, -0.55f, 0), 1.45f, 0.44f, 0, 0, 0.6f, 0.96f, 1.0f);
@@ -1048,17 +1193,19 @@ static void sculpt_environment_and_props(const char *models_dir) {
         F3dMesh *pm = &m.meshes[ms];
         if (g == 0) {
             mesh_add_ellipsoid(pm, v3(0, 0.72f, 0), v3(0.55f, 0.58f, 0.52f), 10, 12, 1, 1, 1, 0.04f, 4);
-            mesh_add_bevel_box(pm, v3(0.45f, 0.65f, 0), v3(0.15f, 0.14f, 0.35f), 0.03f, 0.3f, 0.85f, 1.0f);
+            mesh_add_curved_plate(pm, v3(0.05f, 0.65f, 0), 0.52f, 0.48f, 0.22f, 0.0f, 2.0f, 0.06f, 8, 0.3f, 0.85f, 1.0f);
         } else if (g == 1) {
-            mesh_add_bevel_box(pm, v3(0, 0.78f, 0), v3(0.42f, 0.58f, 0.62f), 0.10f, 1, 1, 1);
+            mesh_add_curved_plate(pm, v3(0, 0.78f, 0), 0.44f, 0.62f, 0.95f, 0.0f, 3.8f, 0.09f, 12, 1, 1, 1);
             mesh_add_ellipsoid(pm, v3(0, 1.18f, 0.68f), v3(0.32f, 0.25f, 0.30f), 6, 10, 1, 0.92f, 0.8f, 0, 1);
             mesh_add_ellipsoid(pm, v3(0, 1.18f, -0.68f), v3(0.32f, 0.25f, 0.30f), 6, 10, 1, 0.92f, 0.8f, 0, 1);
         } else if (g == 2) {
-            mesh_add_bevel_box(pm, v3(0, 0.75f, 0.25f), v3(0.24f, 0.56f, 0.22f), 0.05f, 1, 1, 1);
-            mesh_add_bevel_box(pm, v3(0, 0.75f, -0.25f), v3(0.24f, 0.56f, 0.22f), 0.05f, 1, 1, 1);
+            LoftRing grL[3] = {{v3(0, 0.2f, 0.25f), 0.24f, 0.24f, 1, 1, 1, 0}, {v3(0, 0.75f, 0.25f), 0.26f, 0.26f, 1, 1, 1, 0}, {v3(0, 1.25f, 0.25f), 0.28f, 0.28f, 1, 1, 1, 0}};
+            LoftRing grR[3] = {{v3(0, 0.2f, -0.25f), 0.24f, 0.24f, 1, 1, 1, 0}, {v3(0, 0.75f, -0.25f), 0.26f, 0.26f, 1, 1, 1, 0}, {v3(0, 1.25f, -0.25f), 0.28f, 0.28f, 1, 1, 1, 0}};
+            mesh_add_loft(pm, grL, 3, 12, 1, 1, 0, 1);
+            mesh_add_loft(pm, grR, 3, 12, 1, 1, 0, 1);
         } else if (g == 3) {
-            mesh_add_bevel_box(pm, v3(0.08f, 0.45f, 0.28f), v3(0.32f, 0.35f, 0.22f), 0.06f, 1, 1, 1);
-            mesh_add_bevel_box(pm, v3(0.08f, 0.45f, -0.28f), v3(0.32f, 0.35f, 0.22f), 0.06f, 1, 1, 1);
+            mesh_add_ellipsoid(pm, v3(0.08f, 0.45f, 0.28f), v3(0.34f, 0.32f, 0.22f), 8, 10, 1, 1, 1, 0.04f, 3);
+            mesh_add_ellipsoid(pm, v3(0.08f, 0.45f, -0.28f), v3(0.34f, 0.32f, 0.22f), 8, 10, 1, 1, 1, 0.04f, 3);
         } else if (g == 4) {
             mesh_add_torus(pm, v3(0, 0.85f, 0), 0.46f, 0.08f, 18, 8, 1, 1, 0.9f, 0.5f);
             mesh_add_crystal(pm, v3(0, 0.45f, 0), 0.75f, 0.28f, 0, 0, 0.45f, 0.95f, 1.0f);
@@ -1149,13 +1296,25 @@ static void sculpt_environment_and_props(const char *models_dir) {
             rgb(1, 0.92f, 0.85f), rgb(1, 0.9f, 0.7f), rgb(1.0f, 0.42f, 0.12f), 44.0f);
         int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
         int ms = f3d_add_mesh(&m, "forge_mesh", mat);
-        // Stone hearth & chimney hood behind anvil
-        mesh_add_bevel_box(&m.meshes[ms], v3(-0.75f, 0.75f, 0), v3(0.75f, 0.75f, 1.15f), 0.10f, 0.72f, 0.68f, 0.68f);
-        mesh_add_bevel_box(&m.meshes[ms], v3(-0.75f, 2.20f, 0), v3(0.55f, 0.85f, 0.75f), 0.10f, 0.65f, 0.65f, 0.68f);
-        mesh_add_crystal(&m.meshes[ms], v3(-0.35f, 1.35f, 0), 0.65f, 0.32f, 0.15f, 0, 1.0f, 0.58f, 0.15f);
-        // Sculpted Anvil in front
-        mesh_add_bevel_box(&m.meshes[ms], v3(0.75f, 0.35f, 0), v3(0.52f, 0.35f, 0.58f), 0.06f, 0.55f, 0.58f, 0.62f);
-        mesh_add_bevel_box(&m.meshes[ms], v3(0.75f, 0.88f, 0), v3(0.68f, 0.22f, 0.40f), 0.06f, 0.82f, 0.85f, 0.90f);
+        // Curved Domed Brick Hearth & Hood + Curved Blacksmith Anvil
+        LoftRing kiln[5] = {
+            {v3(-0.75f, 0.0f, 0), 0.95f, 1.25f, 0.72f, 0.68f, 0.68f, 0},
+            {v3(-0.75f, 0.95f, 0), 0.90f, 1.18f, 0.76f, 0.72f, 0.70f, 0},
+            {v3(-0.75f, 1.65f, 0), 0.75f, 0.95f, 0.72f, 0.70f, 0.72f, 0},
+            {v3(-0.75f, 2.55f, 0), 0.52f, 0.58f, 0.68f, 0.68f, 0.72f, 0},
+            {v3(-0.75f, 3.05f, 0), 0.38f, 0.40f, 0.65f, 0.66f, 0.70f, 0}
+        };
+        mesh_add_loft(&m.meshes[ms], kiln, 5, 16, 1, 1, 0, 1);
+        mesh_add_curved_arch(&m.meshes[ms], v3(-0.25f, 0.65f, 0), 0.62f, 0.68f, 0.26f, 0.16f, 12, 0.9f, 0.6f, 0.45f);
+        mesh_add_crystal(&m.meshes[ms], v3(-0.28f, 1.15f, 0), 0.65f, 0.32f, 0.15f, 0, 1.0f, 0.58f, 0.15f);
+        LoftRing anvil[4] = {
+            {v3(0.75f, 0.0f, 0), 0.58f, 0.52f, 0.55f, 0.58f, 0.62f, 0},
+            {v3(0.75f, 0.52f, 0), 0.38f, 0.36f, 0.62f, 0.66f, 0.72f, 0},
+            {v3(0.75f, 0.78f, 0), 0.72f, 0.36f, 0.82f, 0.85f, 0.90f, 0},
+            {v3(0.75f, 1.05f, 0), 0.78f, 0.38f, 0.88f, 0.90f, 0.95f, 0}
+        };
+        mesh_add_loft(&m.meshes[ms], anvil, 4, 14, 1, 1, 0, 1);
+        mesh_add_crystal(&m.meshes[ms], v3(1.18f, 0.92f, 0), 0.05f, 0.26f, 0.68f, 0, 0.88f, 0.92f, 0.96f);
         f3d_add_node(&m, "forge", root, 0, 0, 0, ms);
         snprintf(path, sizeof(path), "%s/props/forge.f3d", models_dir);
         f3d_save(path, &m); f3d_free(&m);
@@ -1344,6 +1503,96 @@ static void sculpt_environment_and_props(const char *models_dir) {
         }
         f3d_add_node(&m, "vfx", root, 0, 0, 0, ms);
         snprintf(path, sizeof(path), "%s/vfx/meteor_core.f3d", models_dir);
+        f3d_save(path, &m); f3d_free(&m);
+    }
+
+    // 12g. sanguine_claw.f3d (3 sweeping parallel curved demon claw/scythe arcs inspired by Sanguine Art!)
+    {
+        F3dModel m; f3d_init(&m);
+        int mat = f3d_add_mat(&m, "fx", "textures/vfx/vfx3d_3.png", "", "textures/vfx/vfx3d_3.png",
+            rgb(1, 1, 1), rgb(1, 1, 1), rgb(1, 1, 1), 1.0f);
+        int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
+        int ms = f3d_add_mesh(&m, "claw_mesh", mat);
+        F3dMesh *pm = &m.meshes[ms];
+        const int segs = 26;
+        for (int blade = -1; blade <= 1; blade++) {
+            float yOff = blade * 0.52f;
+            float rBase = 1.65f + (blade == 0 ? 0.38f : 0.0f);
+            float tiltZ = blade * 0.24f;
+            for (int i = 0; i < segs; i++) {
+                float t0 = (float)i / segs, t1 = (float)(i + 1) / segs;
+                float a0 = (t0 - 0.5f) * 2.55f, a1 = (t1 - 0.5f) * 2.55f;
+                float w0 = 0.72f * sinf(t0 * (float)M_PI), w1 = 0.72f * sinf(t1 * (float)M_PI);
+                float h0 = 0.26f * sinf(t0 * (float)M_PI), h1 = 0.26f * sinf(t1 * (float)M_PI);
+                Vec3 p0i = v3(cosf(a0) * rBase, yOff + sinf(a0) * tiltZ, sinf(a0) * rBase);
+                Vec3 p0o = v3(cosf(a0) * (rBase + w0), yOff + h0 + sinf(a0) * tiltZ, sinf(a0) * (rBase + w0));
+                Vec3 p1i = v3(cosf(a1) * rBase, yOff + sinf(a1) * tiltZ, sinf(a1) * rBase);
+                Vec3 p1o = v3(cosf(a1) * (rBase + w1), yOff + h1 + sinf(a1) * tiltZ, sinf(a1) * (rBase + w1));
+                Vec3 p0m = v3(cosf(a0) * (rBase + w0 * 0.55f), yOff + h0 * 1.4f + sinf(a0) * tiltZ, sinf(a0) * (rBase + w0 * 0.55f));
+                Vec3 p1m = v3(cosf(a1) * (rBase + w1 * 0.55f), yOff + h1 * 1.4f + sinf(a1) * tiltZ, sinf(a1) * (rBase + w1 * 0.55f));
+                mesh_add_flat_quad(pm, p0i, p0m, p1m, p1i, t0, 0, t1, 0.5f, 1, 1, 1);
+                mesh_add_flat_quad(pm, p0m, p0o, p1o, p1m, t0, 0.5f, t1, 1.0f, 1, 1, 1);
+            }
+        }
+        f3d_add_node(&m, "vfx", root, 0, 0, 0, ms);
+        snprintf(path, sizeof(path), "%s/vfx/sanguine_claw.f3d", models_dir);
+        f3d_save(path, &m); f3d_free(&m);
+    }
+
+    // 12h. sanguine_tendril.f3d (helical blood siphon whip + orbiting blood orb core!)
+    {
+        F3dModel m; f3d_init(&m);
+        int mat = f3d_add_mat(&m, "fx", "textures/vfx/vfx3d_3.png", "", "textures/vfx/vfx3d_3.png",
+            rgb(1, 1, 1), rgb(1, 1, 1), rgb(1, 1, 1), 1.0f);
+        int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
+        int ms = f3d_add_mesh(&m, "tendril_mesh", mat);
+        F3dMesh *pm = &m.meshes[ms];
+        mesh_add_ellipsoid(pm, v3(2.8f, 0, 0), v3(0.68f, 0.68f, 0.68f), 10, 14, 1, 0.45f, 0.55f, 0.18f, 5);
+        for (int arm = 0; arm < 2; arm++) {
+            float phase = arm * (float)M_PI;
+            LoftRing tr[8];
+            for (int i = 0; i < 8; i++) {
+                float t = i / 7.0f;
+                float rHelix = 0.55f * sinf(t * (float)M_PI);
+                float a = t * 8.0f + phase;
+                tr[i] = (LoftRing){
+                    v3(cosf(a) * rHelix, t * 4.5f, sinf(a) * rHelix),
+                    0.34f * (1.15f - t * 0.7f), 0.34f * (1.15f - t * 0.7f),
+                    1.0f, 0.35f + 0.4f * (1.0f - t), 0.45f, a
+                };
+            }
+            // Rotate tendril horizontally along +X via vertices!
+            int startV = pm->vert_count;
+            mesh_add_loft(pm, tr, 8, 10, 1, 1, 0.12f, 3);
+            for (int v = startV; v < pm->vert_count; v++) {
+                float *vp = pm->verts + v * 12;
+                float oy = vp[1], ox = vp[0];
+                vp[0] = oy; // length forward along +X!
+                vp[1] = ox;
+            }
+        }
+        f3d_add_node(&m, "vfx", root, 0, 0, 0, ms);
+        snprintf(path, sizeof(path), "%s/vfx/sanguine_tendril.f3d", models_dir);
+        f3d_save(path, &m); f3d_free(&m);
+    }
+
+    // 12i. ring_shockwave.f3d (wide supersonic bevel shockwave crown for slams/explosions!)
+    {
+        F3dModel m; f3d_init(&m);
+        int mat = f3d_add_mat(&m, "fx", "textures/vfx/vfx3d_0.png", "", "textures/vfx/vfx3d_0.png",
+            rgb(1, 1, 1), rgb(1, 1, 1), rgb(1, 1, 1), 1.0f);
+        int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
+        int ms = f3d_add_mesh(&m, "shock_mesh", mat);
+        LoftRing sw[4] = {
+            {v3(0, 0.02f, 0), 1.25f, 1.25f, 1, 1, 1, 0},
+            {v3(0, 0.42f, 0), 1.95f, 1.95f, 1, 1, 1, 0.4f},
+            {v3(0, 0.95f, 0), 2.35f, 2.35f, 1, 1, 1, 0.8f},
+            {v3(0, 1.35f, 0), 2.55f, 2.55f, 1, 1, 1, 1.2f}
+        };
+        mesh_add_loft(&m.meshes[ms], sw, 4, 24, 0, 0, 0.14f, 10);
+        mesh_add_torus(&m.meshes[ms], v3(0, 0.18f, 0), 2.15f, 0.18f, 28, 8, 0, 1, 1, 1);
+        f3d_add_node(&m, "vfx", root, 0, 0, 0, ms);
+        snprintf(path, sizeof(path), "%s/vfx/ring_shockwave.f3d", models_dir);
         f3d_save(path, &m); f3d_free(&m);
     }
 }

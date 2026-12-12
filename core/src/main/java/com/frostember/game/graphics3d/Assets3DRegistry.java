@@ -277,11 +277,12 @@ public class Assets3DRegistry implements Disposable {
         Texture skyTex = getMipmappedTexture("textures/env/sky_" + b + ".png");
         if (inst.materials.size > 0) {
             Material m = inst.materials.get(0);
+            m.remove(TextureAttribute.Emissive);
+            m.set(ColorAttribute.createEmissive(0f, 0f, 0f, 1f));
             m.set(IntAttribute.createCullFace(0));
             m.set(new DepthTestAttribute(GL20.GL_LEQUAL, false));
             if (skyTex != null) {
                 m.set(TextureAttribute.createDiffuse(skyTex));
-                m.set(TextureAttribute.createEmissive(skyTex));
             }
         }
         return inst;
@@ -296,21 +297,24 @@ public class Assets3DRegistry implements Disposable {
             case ICE_ERUPTION: fname = "ice_eruption"; break;
             case FIRE_PILLAR: fname = "fire_pillar"; texIdx = 1; break;
             case DOME_BURST: fname = "dome_burst"; break;
+            case SANGUINE_CLAW: fname = "sanguine_claw"; texIdx = 3; break;
+            case SANGUINE_TENDRIL: fname = "sanguine_tendril"; texIdx = 3; break;
+            case RING_SHOCKWAVE: fname = "ring_shockwave"; break;
             case METEOR_DROP: default: fname = "meteor_core"; texIdx = 1; break;
         }
         ModelInstance inst = instantiate("models/vfx/" + fname + ".f3d");
         Color c = new Color(colorRgba);
-        if (c.r > 0.85f && c.b < 0.45f) texIdx = 1; // Fire glow
+        if (c.r > 0.72f && c.r > c.g * 1.9f && c.r > c.b * 1.35f) texIdx = 3; // Sanguine Crimson Red
+        else if (c.r > 0.85f && c.b < 0.45f) texIdx = 1; // Fire glow
         else if (c.r > 0.85f && c.g > 0.75f && c.b < 0.5f) texIdx = 2; // Gold
-        else if (c.r > 0.8f && c.b > 0.35f && c.g < 0.4f) texIdx = 3; // Crimson
 
         Texture t = getMipmappedTexture("textures/vfx/vfx3d_" + texIdx + ".png");
         for (Material m : inst.materials) {
-            m.set(new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.92f));
+            m.set(new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.90f));
             m.set(IntAttribute.createCullFace(0));
             m.set(new DepthTestAttribute(GL20.GL_LEQUAL, false));
             m.set(ColorAttribute.createDiffuse(c));
-            m.set(ColorAttribute.createEmissive(c));
+            m.set(ColorAttribute.createEmissive(c.r * 0.78f, c.g * 0.78f, c.b * 0.78f, 1f));
             if (t != null) {
                 m.set(TextureAttribute.createDiffuse(t));
                 m.set(TextureAttribute.createEmissive(t));

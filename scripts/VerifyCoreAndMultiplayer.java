@@ -230,10 +230,10 @@ public class VerifyCoreAndMultiplayer {
             for (int i = 0; i < 6; i++) {
                 assertTrue(new File("android/assets/textures/env/sky_" + i + ".png").isFile(), "Missing sky dome tex " + i);
             }
-            for (String v3d : new String[]{"models/env/skydome.f3d", "models/vfx/slash_crescent.f3d", "models/vfx/vortex_spiral.f3d", "models/vfx/ice_eruption.f3d", "models/vfx/fire_pillar.f3d", "models/vfx/dome_burst.f3d", "models/vfx/meteor_core.f3d"}) {
+            for (String v3d : new String[]{"models/env/skydome.f3d", "models/vfx/slash_crescent.f3d", "models/vfx/vortex_spiral.f3d", "models/vfx/ice_eruption.f3d", "models/vfx/fire_pillar.f3d", "models/vfx/dome_burst.f3d", "models/vfx/meteor_core.f3d", "models/vfx/sanguine_claw.f3d", "models/vfx/sanguine_tendril.f3d", "models/vfx/ring_shockwave.f3d"}) {
                 assertTrue(new File("android/assets/" + v3d).isFile(), "Missing 3D SkyDome/VFX mesh: " + v3d);
             }
-            System.out.println("Verified " + f3ds.size() + " 3D .f3d models + SkyDome + 6 3D VFX meshes + PBR maps + fonts/backdrops!");
+            System.out.println("Verified " + f3ds.size() + " 3D .f3d models + SkyDome + 9 3D VFX meshes + PBR maps + fonts/backdrops!");
         }
 
         System.out.println("ALL VERIFICATION CHECKS PASSED!");

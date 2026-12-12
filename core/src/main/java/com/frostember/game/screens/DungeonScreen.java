@@ -74,6 +74,7 @@ public class DungeonScreen extends ScreenAdapter {
 
     private boolean stageEnded = false;
     private boolean paused = false;
+    private boolean screenDisposed = false;
     private float animTime = 0f;
     private float portalWarmupTimer = 0f;
     private int gemsEarnedThisRun = 0;
@@ -441,6 +442,7 @@ public class DungeonScreen extends ScreenAdapter {
 
     @Override
     public void render(float dt) {
+        if (screenDisposed) return;
         animTime += dt;
         if (bossBannerTimer > 0f) bossBannerTimer -= dt;
         if (!paused && !stageEnded) {
@@ -453,6 +455,7 @@ public class DungeonScreen extends ScreenAdapter {
         } else {
             hud.stage.act(dt);
         }
+        if (screenDisposed) return;
 
         Color clr = world3d.getClearColor();
         Gdx.gl.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
@@ -595,7 +598,8 @@ public class DungeonScreen extends ScreenAdapter {
 
         float sx = fx.screenShakeTimer > 0f ? (rng.nextFloat() - 0.5f) * fx.screenShakeStrength * 2f : 0f;
         float sy = fx.screenShakeTimer > 0f ? (rng.nextFloat() - 0.5f) * fx.screenShakeStrength * 2f : 0f;
-        world3d.updateOrbitCamera(hero.x, hero.y, game.save.cameraZoom, game.save.cameraPitchDeg, world3d.camYawDeg, sx, sy, map::isSolidWorld);
+        float dynZoom = Math.max(0.68f, game.save.cameraZoom - fx.camZoomPulse);
+        world3d.updateOrbitCamera(hero.x, hero.y, dynZoom, game.save.cameraPitchDeg, world3d.camYawDeg, sx, sy, map::isSolidWorld);
     }
 
     private boolean hasAliveEnemies() {
@@ -948,6 +952,7 @@ public class DungeonScreen extends ScreenAdapter {
             }
         }
         heroRig.render(world3d.modelBatch, world3d.env);
+        heroRig.renderAfterimages(world3d.modelBatch, world3d.env, fx.afterimages, 1.0f);
         world3d.renderPet3D(game.save.equippedPet, hero.petX, hero.petY, (float) Math.toDegrees(hero.aimAngle), animTime);
         world3d.render3DVfxAndSpells(fx.telegraphs, fx.projectiles, fx.vfx3d, fx.shards3d, animTime);
         world3d.modelBatch.end();
@@ -1129,6 +1134,8 @@ public class DungeonScreen extends ScreenAdapter {
 
     @Override
     public void dispose() {
+        if (screenDisposed) return;
+        screenDisposed = true;
         enemyRigs.clear();
         hud.dispose();
         world3d.dispose();

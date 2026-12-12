@@ -69,6 +69,7 @@ public class LoadingScreen extends ScreenAdapter {
     private volatile boolean texDecodeDone = false;
     private volatile boolean workerDone = false;
     private volatile boolean screenCreated = false;
+    private boolean screenDisposed = false;
     private float animTime = 0f;
 
     public static void collectSceneAssets(
@@ -115,9 +116,9 @@ public class LoadingScreen extends ScreenAdapter {
         }
         if (bossId1Based > 0) {
             for (int e = 0; e < 4; e++) {
-                texOut.add("textures/enemies/enemy_" + e + "_d.png");
-                texOut.add("textures/enemies/enemy_" + e + "_s.png");
-                texOut.add("textures/enemies/enemy_" + e + "_e.png");
+                texOut.add("textures/enemies/en_" + e + "_d.png");
+                texOut.add("textures/enemies/en_" + e + "_s.png");
+                texOut.add("textures/enemies/en_" + e + "_e.png");
                 modelOut.add("models/enemies/enemy_" + e + ".f3d");
             }
         }
@@ -126,9 +127,13 @@ public class LoadingScreen extends ScreenAdapter {
         modelOut.add("models/env/wall.f3d");
         modelOut.add("models/env/pillar.f3d");
         modelOut.add("models/env/portal.f3d");
+        texOut.add("textures/env/spike_d.png");
+        texOut.add("textures/env/portal_d.png");
+        texOut.add("textures/props/chest_d.png");
+        texOut.add("textures/props/shrine_d.png");
+        texOut.add("textures/props/blue_gem_d.png");
         String[] props = {"chest", "shrine", "fountain", "forge", "brazier", "blue_gem", "pedestal", "ice_lance", "aoe_ring"};
         for (String pr : props) {
-            texOut.add("textures/props/prop_" + pr + "_d.png");
             modelOut.add("models/props/" + pr + ".f3d");
         }
         modelOut.add("models/vfx/slash_crescent.f3d");
@@ -137,6 +142,9 @@ public class LoadingScreen extends ScreenAdapter {
         modelOut.add("models/vfx/fire_pillar.f3d");
         modelOut.add("models/vfx/dome_burst.f3d");
         modelOut.add("models/vfx/meteor_core.f3d");
+        modelOut.add("models/vfx/sanguine_claw.f3d");
+        modelOut.add("models/vfx/sanguine_tendril.f3d");
+        modelOut.add("models/vfx/ring_shockwave.f3d");
     }
 
     public LoadingScreen(
@@ -217,6 +225,7 @@ public class LoadingScreen extends ScreenAdapter {
 
     @Override
     public void render(float dt) {
+        if (screenDisposed) return;
         animTime += dt;
 
         // Upload up to 3 decoded textures per frame; upload models only after all textures are cached
@@ -278,6 +287,8 @@ public class LoadingScreen extends ScreenAdapter {
 
     @Override
     public void dispose() {
+        if (screenDisposed) return;
+        screenDisposed = true;
         DecodedTex rem;
         while ((rem = texQueue.poll()) != null) {
             if (rem.pixmap != null) rem.pixmap.dispose();

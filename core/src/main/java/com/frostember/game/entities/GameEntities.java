@@ -209,7 +209,10 @@ public final class GameEntities {
     }
 
     public static class Vfx3DEffect {
-        public enum Kind { SLASH_CRESCENT, VORTEX_TORNADO, ICE_ERUPTION, FIRE_PILLAR, DOME_BURST, METEOR_DROP }
+        public enum Kind {
+            SLASH_CRESCENT, VORTEX_TORNADO, ICE_ERUPTION, FIRE_PILLAR,
+            DOME_BURST, METEOR_DROP, SANGUINE_CLAW, SANGUINE_TENDRIL, RING_SHOCKWAVE
+        }
         public final Kind kind;
         public float x, y, height3D;
         public float startScale, endScale;

@@ -33,6 +33,7 @@ public class MainMenuScreen extends ScreenAdapter {
     private final Stage stage;
     private final List<float[]> bgParticles = new ArrayList<>();
     private final Random rng = new Random();
+    private boolean screenDisposed = false;
 
     public MainMenuScreen(FrostEmberGame game) {
         this.game = game;
@@ -127,6 +128,7 @@ public class MainMenuScreen extends ScreenAdapter {
 
     @Override
     public void render(float dt) {
+        if (screenDisposed) return;
         Gdx.gl.glClearColor(0.03f, 0.06f, 0.12f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
@@ -155,7 +157,7 @@ public class MainMenuScreen extends ScreenAdapter {
 
         stage.getViewport().apply();
         stage.act(dt);
-        stage.draw();
+        if (!screenDisposed) stage.draw();
     }
 
     @Override
@@ -165,6 +167,8 @@ public class MainMenuScreen extends ScreenAdapter {
 
     @Override
     public void dispose() {
+        if (screenDisposed) return;
+        screenDisposed = true;
         stage.dispose();
     }
 }

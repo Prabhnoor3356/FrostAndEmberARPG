@@ -51,7 +51,8 @@ public class HeroController {
 
     // v2.0 Combo chain, Crazy 3D Action Animations, Awakening Ultimate, Hit-Stop & Companion Pet state
     public enum ActionAnimKind {
-        NONE, SLASH_0, SLASH_1, LEAP_SLAM, WHIRLWIND_SPIN, STAFF_SUMMON, SHIELD_BASH, DASH_BLITZ, ULTIMATE_ASCEND
+        NONE, SLASH_0, SLASH_1, LEAP_SLAM, WHIRLWIND_SPIN, STAFF_SUMMON, SHIELD_BASH,
+        DASH_BLITZ, ULTIMATE_ASCEND, SANGUINE_TEAR, SANGUINE_DRAIN, SANGUINE_DEVOUR
     }
     public ActionAnimKind activeAction = ActionAnimKind.NONE;
     public float activeActionDuration = 0.25f;

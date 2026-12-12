@@ -73,12 +73,12 @@ static void paint_pbr_surface(
                 else if (n1 > 0.72f) em = (n1 - 0.72f) * 1.8f;
             }
 
-            float shade = clampf((0.84f + h * 0.44f) * edge + (grain - 0.12f) * 0.30f, 0.52f, 1.38f);
+            float shade = clampf((0.62f + h * 0.40f) * edge + (grain - 0.12f) * 0.30f, 0.28f, 1.00f);
             RGB col = rgb_lerp(base_c, accent_c, clampf(n2 * 0.85f, 0.0f, 1.0f));
             if (diff) {
-                put_px(diff, sz, x, y, col.r * shade + glow_c.r * em * 0.58f,
-                       col.g * shade + glow_c.g * em * 0.58f,
-                       col.b * shade + glow_c.b * em * 0.58f, 255.0f);
+                put_px(diff, sz, x, y, col.r * shade + glow_c.r * em * 0.36f,
+                       col.g * shade + glow_c.g * em * 0.36f,
+                       col.b * shade + glow_c.b * em * 0.36f, 255.0f);
             }
             if (spec) {
                 float sv = clampf(sp * 255.0f * (0.75f + grain), 20.0f, 255.0f);
@@ -554,24 +554,29 @@ static void paint_skydome_tex(uint8_t *buf, int w, int h, int biome) {
 }
 
 static void paint_vfx_3d_tex(uint8_t *buf, int sz, int kind) {
-    // Seamless glowing plasma ribbons for 3D spell meshes (0=Ice, 1=Fire, 2=Gold, 3=Crimson)
+    // Rich saturated glowing ribbons for 3D spells (0=Ice Cyan, 1=Hellfire Orange, 2=Seraph Gold, 3=Sanguine Art Crimson)
     static const RGB cores[4] = {
-        {135, 242, 255}, {255, 165, 58}, {255, 232, 128}, {255, 88, 138}
+        {42, 204, 255}, {255, 86, 22}, {255, 198, 38}, {220, 14, 48}
+    };
+    static const RGB edge_rim[4] = {
+        {178, 245, 255}, {255, 212, 118}, {255, 246, 175}, {255, 68, 92}
     };
     RGB c = cores[kind % 4];
+    RGB rc = edge_rim[kind % 4];
     uint32_t seed = (uint32_t)(kind * 521 + 33);
     for (int y = 0; y < sz; y++) {
         float v = y / (float)(sz - 1);
         float edge_fade = sinf(v * (float)M_PI);
         for (int x = 0; x < sz; x++) {
             float u = x / (float)(sz - 1);
-            float streak = sinf((u * 12.0f + v * 6.0f) * (float)M_PI) * 0.5f + 0.5f;
-            float n = fbm2d(u * 6.0f, v * 6.0f, seed, 3);
-            float intensity = clampf((0.45f + streak * 0.45f + n * 0.40f) * (0.45f + 0.55f * edge_fade), 0.15f, 1.0f);
-            float r = lerpf(c.r, 255.0f, intensity * 0.55f);
-            float g = lerpf(c.g, 255.0f, intensity * 0.55f);
-            float b = lerpf(c.b, 255.0f, intensity * 0.55f);
-            put_px(buf, sz, x, y, r, g, b, intensity * 255.0f);
+            float streak = sinf((u * 14.0f + v * 7.0f) * (float)M_PI) * 0.5f + 0.5f;
+            float n = fbm2d(u * 6.5f, v * 6.5f, seed, 3);
+            float intensity = clampf((0.40f + streak * 0.45f + n * 0.35f) * (0.42f + 0.58f * edge_fade), 0.14f, 1.0f);
+            float core_hi = powf(intensity, 2.2f);
+            float r = lerpf(c.r * 0.48f, rc.r, core_hi);
+            float g = lerpf(c.g * 0.48f, rc.g, core_hi);
+            float b = lerpf(c.b * 0.48f, rc.b, core_hi);
+            put_px(buf, sz, x, y, r, g, b, clampf(intensity * 255.0f, 38.0f, 255.0f));
         }
     }
 }

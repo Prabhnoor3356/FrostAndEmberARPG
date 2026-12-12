@@ -24,6 +24,7 @@ public class SettingsScreen extends ScreenAdapter {
     private final FrostEmberGame game;
     private final Stage stage;
     private Label lblStatus;
+    private boolean screenDisposed = false;
 
     public SettingsScreen(FrostEmberGame game) {
         this.game = game;
@@ -244,6 +245,7 @@ public class SettingsScreen extends ScreenAdapter {
 
     @Override
     public void render(float delta) {
+        if (screenDisposed) return;
         Gdx.gl.glClearColor(0.04f, 0.07f, 0.13f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
         Texture bg = game.assets3d != null ? game.assets3d.getBackdrop(9) : null;
@@ -256,7 +258,7 @@ public class SettingsScreen extends ScreenAdapter {
             game.batch.end();
         }
         stage.act(delta);
-        stage.draw();
+        if (!screenDisposed) stage.draw();
     }
 
     @Override
@@ -266,6 +268,8 @@ public class SettingsScreen extends ScreenAdapter {
 
     @Override
     public void dispose() {
+        if (screenDisposed) return;
+        screenDisposed = true;
         stage.dispose();
     }
 }
