@@ -489,154 +489,198 @@ static void sculpt_hero_race(const char *out_path, int race) {
     float ar = acc.r / 255.0f, ag = acc.g / 255.0f, ab = acc.b / 255.0f;
 
     int matArmor = f3d_add_mat(&m, "hero_armor", kd, ks, ke,
-        rgb(1.0f, 1.0f, 1.0f), rgb(0.95f, 0.95f, 1.0f), rgb(0.55f, 0.65f, 0.85f), 28.0f);
+        rgb(1.0f, 1.0f, 1.0f), rgb(1.0f, 1.0f, 1.0f), rgb(ar * 0.42f, ag * 0.42f, ab * 0.48f), 36.0f);
     int matTrim = f3d_add_mat(&m, "hero_trim", kd, ks, ke,
-        rgb(lerpf(nr, ar, 0.55f), lerpf(ng, ag, 0.55f), lerpf(nb, ab, 0.55f)),
-        rgb(1.0f, 0.95f, 0.85f), rgb(ar * 0.45f, ag * 0.45f, ab * 0.45f), 42.0f);
+        rgb(lerpf(nr, ar, 0.62f), lerpf(ng, ag, 0.62f), lerpf(nb, ab, 0.62f)),
+        rgb(1.0f, 0.96f, 0.88f), rgb(ar * 0.68f, ag * 0.68f, ab * 0.72f), 52.0f);
 
     int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
 
-    // 1. Sculpted Armored Torso (origin at hips y=1.12)
+    // 1. Sculpted Heroic Cuirass Torso + Stacked Armor Plates + Core Crystal + Tassets + Cape
     int meshTorso = f3d_add_mesh(&m, "torso_mesh", matArmor);
-    LoftRing torso_r[7] = {
-        {v3(0, -0.05f, 0), 0.34f, 0.42f, 0.78f, 0.78f, 0.82f, 0},
-        {v3(0, 0.14f, 0), 0.30f, 0.36f, 0.88f, 0.88f, 0.92f, 0},
-        {v3(0, 0.38f, 0), 0.35f, 0.44f, 0.96f, 0.96f, 0.98f, 0},
-        {v3(0, 0.68f, 0), 0.43f, 0.58f, 1.00f, 1.00f, 1.00f, 0},
-        {v3(0, 0.92f, 0), 0.44f, 0.60f, 1.00f, 1.00f, 1.00f, 0},
-        {v3(0, 1.06f, 0), 0.32f, 0.40f, 0.92f, 0.92f, 0.95f, 0},
-        {v3(0, 1.15f, 0), 0.18f, 0.20f, 0.82f, 0.82f, 0.86f, 0}
+    F3dMesh *pt = &m.meshes[meshTorso];
+    LoftRing torso_r[8] = {
+        {v3(0, -0.06f, 0), 0.36f, 0.44f, 0.86f, 0.86f, 0.90f, 0},
+        {v3(0, 0.14f, 0), 0.31f, 0.38f, 0.92f, 0.92f, 0.96f, 0},
+        {v3(0, 0.36f, 0), 0.36f, 0.46f, 0.98f, 0.98f, 1.00f, 0},
+        {v3(0, 0.64f, 0), 0.46f, 0.62f, 1.00f, 1.00f, 1.00f, 0},
+        {v3(0, 0.90f, 0), 0.48f, 0.66f, 1.00f, 1.00f, 1.00f, 0},
+        {v3(0, 1.04f, 0), 0.36f, 0.48f, 0.96f, 0.96f, 0.98f, 0},
+        {v3(0, 1.13f, 0), 0.24f, 0.28f, 0.92f, 0.92f, 0.95f, 0},
+        {v3(0, 1.18f, 0), 0.18f, 0.20f, 0.88f, 0.88f, 0.92f, 0}
     };
-    mesh_add_loft(&m.meshes[meshTorso], torso_r, 7, 16, 1, 1, 0.06f, 4);
-    // Belt buckle & chest crest plate + back cape
-    mesh_add_bevel_box(&m.meshes[meshTorso], v3(0.32f, 0.15f, 0), v3(0.08f, 0.10f, 0.18f), 0.03f, ar, ag, ab);
-    mesh_add_bevel_box(&m.meshes[meshTorso], v3(0.38f, 0.72f, 0), v3(0.09f, 0.24f, 0.26f), 0.04f, ar * 0.95f, ag * 0.95f, ab * 0.95f);
-    // Sculpted pauldrons
-    mesh_add_ellipsoid(&m.meshes[meshTorso], v3(0, 0.95f, 0.62f), v3(0.30f, 0.24f, 0.28f), 8, 12, ar, ag, ab, 0.06f, 3);
-    mesh_add_ellipsoid(&m.meshes[meshTorso], v3(0, 0.95f, -0.62f), v3(0.30f, 0.24f, 0.28f), 8, 12, ar, ag, ab, 0.06f, 3);
-    if (race == 1 || race == 2 || race == 3) { // Flowing cape mesh attached to upper back
-        LoftRing cape_r[4] = {
-            {v3(-0.36f, 0.95f, 0), 0.08f, 0.42f, 0.85f, 0.85f, 0.9f, 0},
-            {v3(-0.52f, 0.45f, 0), 0.09f, 0.56f, 0.75f, 0.75f, 0.82f, 0},
-            {v3(-0.66f, -0.15f, 0), 0.08f, 0.68f, 0.68f, 0.68f, 0.76f, 0},
-            {v3(-0.74f, -0.58f, 0), 0.05f, 0.76f, 0.62f, 0.62f, 0.72f, 0}
-        };
-        mesh_add_loft(&m.meshes[meshTorso], cape_r, 4, 12, 1, 1, 0.04f, 6);
-    }
-    int torsoNode = f3d_add_node(&m, "torso", root, 0, 1.15f, 0, meshTorso);
+    mesh_add_loft(pt, torso_r, 8, 18, 1, 1, 0.07f, 6);
 
-    // 2. Sculpted Head & Race Signature Silhouette (relative to torso at y=1.18)
-    int meshHead = f3d_add_mesh(&m, "head_mesh", matTrim);
-    mesh_add_ellipsoid(&m.meshes[meshHead], v3(0.02f, 0.30f, 0), v3(0.34f, 0.34f, 0.32f), 10, 14, 0.96f, 0.96f, 0.98f, 0.02f, 4);
-    // Glowing Visor / Eyes
-    mesh_add_bevel_box(&m.meshes[meshHead], v3(0.29f, 0.30f, 0.11f), v3(0.08f, 0.05f, 0.06f), 0.015f, 1.0f, 1.0f, 1.0f);
-    mesh_add_bevel_box(&m.meshes[meshHead], v3(0.29f, 0.30f, -0.11f), v3(0.08f, 0.05f, 0.06f), 0.015f, 1.0f, 1.0f, 1.0f);
+    // Layered chest breastplate, gorget collar, heavy gold belt + armored waist tassets
+    mesh_add_bevel_box(pt, v3(0.0f, 0.16f, 0), v3(0.36f, 0.08f, 0.44f), 0.03f, ar, ag, ab);
+    mesh_add_bevel_box(pt, v3(0.35f, 0.16f, 0), v3(0.09f, 0.12f, 0.16f), 0.03f, 1.0f, 0.92f, 0.55f);
+    // Side hip tassets
+    mesh_add_bevel_box(pt, v3(0.02f, -0.04f, 0.48f), v3(0.24f, 0.24f, 0.07f), 0.03f, ar * 0.95f, ag * 0.95f, ab * 0.95f);
+    mesh_add_bevel_box(pt, v3(0.02f, -0.04f, -0.48f), v3(0.24f, 0.24f, 0.07f), 0.03f, ar * 0.95f, ag * 0.95f, ab * 0.95f);
+    // Chest armor plate + glowing Heart Reactor Crystal
+    mesh_add_bevel_box(pt, v3(0.41f, 0.72f, 0), v3(0.11f, 0.26f, 0.30f), 0.05f, ar, ag, ab);
+    mesh_add_crystal(pt, v3(0.50f, 0.54f, 0), 0.34f, 0.13f, 0.04f, 0, 1.0f, 1.0f, 1.0f);
+    // Gorget neck guard
+    mesh_add_torus(pt, v3(0, 1.08f, 0), 0.28f, 0.075f, 16, 6, 0, ar, ag, ab);
 
-    if (race == 0) { // Shark: tapered shark snout, serrated dorsal fin crest, gill armor
-        mesh_add_ellipsoid(&m.meshes[meshHead], v3(0.26f, 0.25f, 0), v3(0.28f, 0.16f, 0.24f), 8, 12, 0.92f, 0.96f, 1.0f, 0.0f, 1);
-        LoftRing fin_r[4] = {
-            {v3(-0.08f, 0.56f, 0), 0.26f, 0.06f, 0.95f, 0.98f, 1.0f, 0},
-            {v3(-0.18f, 0.80f, 0), 0.18f, 0.045f, 1.0f, 1.0f, 1.0f, 0},
-            {v3(-0.28f, 1.02f, 0), 0.10f, 0.03f, 1.0f, 1.0f, 1.0f, 0},
-            {v3(-0.36f, 1.18f, 0), 0.03f, 0.015f, 1.0f, 1.0f, 1.0f, 0}
-        };
-        mesh_add_loft(&m.meshes[meshHead], fin_r, 4, 10, 1, 1, 0.0f, 1);
-    } else if (race == 1) { // Warrior: heavy warlord helm crest + twin curved horns
-        mesh_add_bevel_box(&m.meshes[meshHead], v3(0.0f, 0.60f, 0), v3(0.28f, 0.12f, 0.06f), 0.02f, 1.0f, 0.85f, 0.3f);
-        for (int s = -1; s <= 1; s += 2) {
-            LoftRing hr[4] = {
-                {v3(0.04f, 0.44f, s * 0.28f), 0.09f, 0.09f, 0.9f, 0.8f, 0.5f, 0},
-                {v3(0.08f, 0.60f, s * 0.44f), 0.07f, 0.07f, 0.95f, 0.85f, 0.6f, 0},
-                {v3(0.18f, 0.80f, s * 0.48f), 0.045f, 0.045f, 1.0f, 0.95f, 0.8f, 0},
-                {v3(0.28f, 0.98f, s * 0.36f), 0.018f, 0.018f, 1.0f, 1.0f, 0.95f, 0}
-            };
-            mesh_add_loft(&m.meshes[meshHead], hr, 4, 10, 1, 1, 0, 1);
+    // Stacked Double-Tiered Curved Pauldrons + shoulder crests
+    for (int s = -1; s <= 1; s += 2) {
+        mesh_add_ellipsoid(pt, v3(0, 0.98f, s * 0.66f), v3(0.34f, 0.26f, 0.32f), 8, 12, ar, ag, ab, 0.07f, 4);
+        mesh_add_ellipsoid(pt, v3(0, 0.80f, s * 0.72f), v3(0.26f, 0.16f, 0.24f), 6, 10, 0.92f, 0.94f, 0.98f, 0.04f, 3);
+        if (race == 1 || race == 0 || race == 3) {
+            mesh_add_crystal(pt, v3(-0.04f, 1.12f, s * 0.76f), 0.42f, 0.10f, -0.08f, s * 0.18f, 1.0f, 0.94f, 0.85f);
         }
-    } else if (race == 2) { // Mage: tall crooked wizard brimmed hat + crystal crown
-        LoftRing hat_r[6] = {
-            {v3(0, 0.48f, 0), 0.68f, 0.68f, 0.88f, 0.92f, 1.0f, 0},
-            {v3(0, 0.54f, 0), 0.34f, 0.34f, 0.95f, 0.98f, 1.0f, 0},
-            {v3(-0.04f, 0.78f, 0), 0.24f, 0.24f, 0.98f, 0.98f, 1.0f, 0},
-            {v3(-0.12f, 1.04f, 0), 0.14f, 0.14f, 1.0f, 1.0f, 1.0f, 0},
-            {v3(-0.26f, 1.24f, 0), 0.06f, 0.06f, 1.0f, 1.0f, 1.0f, 0},
-            {v3(-0.34f, 1.32f, 0), 0.015f, 0.015f, 1.0f, 1.0f, 1.0f, 0}
-        };
-        mesh_add_loft(&m.meshes[meshHead], hat_r, 6, 14, 1, 1, 0.04f, 6);
-        mesh_add_crystal(&m.meshes[meshHead], v3(0.32f, 0.56f, 0), 0.28f, 0.08f, 0.06f, 0.0f, 0.5f, 0.95f, 1.0f);
-    } else if (race == 3) { // Vampire: high spiked bat collar + crimson crown
-        mesh_add_bevel_box(&m.meshes[meshHead], v3(-0.22f, 0.12f, 0.28f), v3(0.05f, 0.34f, 0.16f), 0.02f, 0.95f, 0.25f, 0.4f);
-        mesh_add_bevel_box(&m.meshes[meshHead], v3(-0.22f, 0.12f, -0.28f), v3(0.05f, 0.34f, 0.16f), 0.02f, 0.95f, 0.25f, 0.4f);
-        mesh_add_crystal(&m.meshes[meshHead], v3(0.06f, 0.62f, 0), 0.28f, 0.09f, 0, 0, 1.0f, 0.25f, 0.45f);
-    } else if (race == 5) { // Angel: floating golden Halo Ring!
-        mesh_add_torus(&m.meshes[meshHead], v3(0, 0.84f, 0), 0.36f, 0.045f, 18, 8, 0, 1.0f, 0.94f, 0.55f);
     }
-    f3d_add_node(&m, "head", torsoNode, 0, 1.16f, 0, meshHead);
 
-    // 3. Rabbit articulated ears OR Angel/Vampire articulated wings!
+    // Flowing Multi-Tier Cape / Wind-Scarf attached to upper back
+    if (race != 5) {
+        float capeW = (race == 4) ? 0.28f : 0.66f;
+        LoftRing cape_r[5] = {
+            {v3(-0.36f, 1.00f, 0), 0.08f, 0.44f, 0.95f, 0.95f, 1.0f, 0},
+            {v3(-0.54f, 0.56f, 0), 0.09f, capeW * 0.82f, 0.90f, 0.90f, 0.96f, 0},
+            {v3(-0.72f, 0.05f, 0), 0.08f, capeW * 0.96f, 0.86f, 0.86f, 0.94f, 0},
+            {v3(-0.88f, -0.45f, 0), 0.06f, capeW * 1.10f, 0.82f, 0.82f, 0.90f, 0},
+            {v3(-0.98f, -0.78f, 0), 0.04f, capeW * 1.18f, 0.76f, 0.78f, 0.88f, 0}
+        };
+        mesh_add_loft(pt, cape_r, 5, 14, 1, 1, 0.05f, 6);
+    }
+    int torsoNode = f3d_add_node(&m, "torso", root, 0, 1.18f, 0, meshTorso);
+
+    // 2. Detailed Sculpted Head, Visor Helmet, Glowing Eyes & Race Silhouettes
+    int meshHead = f3d_add_mesh(&m, "head_mesh", matTrim);
+    F3dMesh *ph = &m.meshes[meshHead];
+    mesh_add_ellipsoid(ph, v3(0.02f, 0.30f, 0), v3(0.35f, 0.36f, 0.33f), 12, 16, 0.98f, 0.98f, 1.0f, 0.025f, 4);
+    // Cheek guards & Chin visor plate
+    mesh_add_bevel_box(ph, v3(0.24f, 0.16f, 0.18f), v3(0.14f, 0.10f, 0.10f), 0.03f, 0.88f, 0.90f, 0.96f);
+    mesh_add_bevel_box(ph, v3(0.24f, 0.16f, -0.18f), v3(0.14f, 0.10f, 0.10f), 0.03f, 0.88f, 0.90f, 0.96f);
+    mesh_add_bevel_box(ph, v3(0.32f, 0.12f, 0.0f), v3(0.08f, 0.08f, 0.16f), 0.02f, ar, ag, ab);
+    // Luminous Glowing Eyes + Brow Ridge
+    mesh_add_bevel_box(ph, v3(0.31f, 0.33f, 0.12f), v3(0.09f, 0.055f, 0.075f), 0.015f, 1.0f, 1.0f, 1.0f);
+    mesh_add_bevel_box(ph, v3(0.31f, 0.33f, -0.12f), v3(0.09f, 0.055f, 0.075f), 0.015f, 1.0f, 1.0f, 1.0f);
+    mesh_add_bevel_box(ph, v3(0.30f, 0.42f, 0.0f), v3(0.11f, 0.045f, 0.25f), 0.02f, ar, ag, ab);
+
+    if (race == 0) { // Shark: Hydrodynamic snout helm, serrated teeth crest, giant dorsal fin
+        mesh_add_ellipsoid(ph, v3(0.28f, 0.24f, 0), v3(0.32f, 0.18f, 0.26f), 10, 14, 0.96f, 0.98f, 1.0f, 0.04f, 6);
+        LoftRing fin_r[5] = {
+            {v3(-0.06f, 0.52f, 0), 0.32f, 0.065f, 0.95f, 0.98f, 1.0f, 0},
+            {v3(-0.18f, 0.78f, 0), 0.24f, 0.050f, 1.0f, 1.0f, 1.0f, 0},
+            {v3(-0.30f, 1.04f, 0), 0.15f, 0.036f, 1.0f, 1.0f, 1.0f, 0},
+            {v3(-0.40f, 1.24f, 0), 0.07f, 0.022f, 1.0f, 1.0f, 1.0f, 0},
+            {v3(-0.46f, 1.36f, 0), 0.02f, 0.012f, 1.0f, 1.0f, 1.0f, 0}
+        };
+        mesh_add_loft(ph, fin_r, 5, 12, 1, 1, 0, 1);
+    } else if (race == 1) { // Warrior: Spartan helm mohawk plume + twin curved gold-tipped war horns
+        mesh_add_bevel_box(ph, v3(-0.04f, 0.64f, 0), v3(0.34f, 0.16f, 0.07f), 0.03f, 1.0f, 0.85f, 0.28f);
+        for (int s = -1; s <= 1; s += 2) {
+            LoftRing hr[5] = {
+                {v3(0.02f, 0.44f, s * 0.28f), 0.10f, 0.10f, 0.9f, 0.82f, 0.55f, 0},
+                {v3(0.06f, 0.62f, s * 0.46f), 0.08f, 0.08f, 0.96f, 0.88f, 0.65f, 0},
+                {v3(0.16f, 0.84f, s * 0.52f), 0.055f, 0.055f, 1.0f, 0.94f, 0.78f, 0},
+                {v3(0.30f, 1.04f, s * 0.38f), 0.032f, 0.032f, 1.0f, 0.98f, 0.90f, 0},
+                {v3(0.38f, 1.14f, s * 0.24f), 0.015f, 0.015f, 1.0f, 1.0f, 0.98f, 0}
+            };
+            mesh_add_loft(ph, hr, 5, 12, 1, 1, 0, 1);
+        }
+    } else if (race == 2) { // Mage: Wide rune wizard hat + floating cryo halo crystal crown
+        LoftRing hat_r[6] = {
+            {v3(0, 0.48f, 0), 0.74f, 0.74f, 0.90f, 0.95f, 1.0f, 0},
+            {v3(0, 0.55f, 0), 0.36f, 0.36f, 0.96f, 0.98f, 1.0f, 0},
+            {v3(-0.05f, 0.82f, 0), 0.26f, 0.26f, 1.0f, 1.0f, 1.0f, 0},
+            {v3(-0.14f, 1.10f, 0), 0.16f, 0.16f, 1.0f, 1.0f, 1.0f, 0},
+            {v3(-0.28f, 1.32f, 0), 0.07f, 0.07f, 1.0f, 1.0f, 1.0f, 0},
+            {v3(-0.38f, 1.42f, 0), 0.02f, 0.02f, 1.0f, 1.0f, 1.0f, 0}
+        };
+        mesh_add_loft(ph, hat_r, 6, 16, 1, 1, 0.04f, 6);
+        mesh_add_torus(ph, v3(0, 0.57f, 0), 0.39f, 0.045f, 18, 6, 0, 0.55f, 0.95f, 1.0f);
+        mesh_add_crystal(ph, v3(0.35f, 0.58f, 0), 0.34f, 0.09f, 0.08f, 0.0f, 0.6f, 0.96f, 1.0f);
+    } else if (race == 3) { // Vampire: Towering gothic winged collar + obsidian-ruby crest
+        mesh_add_bevel_box(ph, v3(-0.22f, 0.14f, 0.30f), v3(0.06f, 0.40f, 0.20f), 0.025f, 0.96f, 0.26f, 0.42f);
+        mesh_add_bevel_box(ph, v3(-0.22f, 0.14f, -0.30f), v3(0.06f, 0.40f, 0.20f), 0.025f, 0.96f, 0.26f, 0.42f);
+        mesh_add_crystal(ph, v3(0.06f, 0.64f, 0), 0.34f, 0.11f, 0, 0, 1.0f, 0.26f, 0.46f);
+    } else if (race == 5) { // Angel: Crown diadem + radiant floating Golden Halo
+        mesh_add_torus(ph, v3(0, 0.66f, 0), 0.32f, 0.04f, 18, 6, 0, 1.0f, 0.92f, 0.48f);
+        mesh_add_torus(ph, v3(0, 0.90f, 0), 0.42f, 0.055f, 20, 8, 0, 1.0f, 0.96f, 0.62f);
+    }
+    f3d_add_node(&m, "head", torsoNode, 0, 1.18f, 0, meshHead);
+
+    // 3. Articulated Rabbit Ears OR Angel/Vampire Dual-Layered Wings
     if (race == 4) {
         int meshEarL = f3d_add_mesh(&m, "ear_l_mesh", matTrim);
-        LoftRing el_r[4] = {
-            {v3(0, 0, 0), 0.08f, 0.06f, 0.95f, 0.92f, 0.95f, 0},
-            {v3(-0.04f, 0.32f, -0.04f), 0.10f, 0.055f, 1.0f, 0.95f, 0.98f, 0},
-            {v3(-0.10f, 0.64f, -0.06f), 0.08f, 0.04f, 1.0f, 0.92f, 0.95f, 0},
-            {v3(-0.16f, 0.86f, -0.08f), 0.025f, 0.02f, 1.0f, 0.85f, 0.90f, 0}
+        LoftRing el_r[5] = {
+            {v3(0, 0, 0), 0.085f, 0.065f, 0.95f, 0.92f, 0.96f, 0},
+            {v3(-0.04f, 0.30f, -0.04f), 0.11f, 0.06f, 1.0f, 0.95f, 0.98f, 0},
+            {v3(-0.10f, 0.60f, -0.06f), 0.095f, 0.045f, 1.0f, 0.92f, 0.95f, 0},
+            {v3(-0.18f, 0.86f, -0.08f), 0.06f, 0.03f, 1.0f, 0.88f, 0.92f, 0},
+            {v3(-0.24f, 1.02f, -0.10f), 0.02f, 0.015f, 1.0f, 0.85f, 0.90f, 0}
         };
-        mesh_add_loft(&m.meshes[meshEarL], el_r, 4, 10, 1, 1, 0, 1);
-        f3d_add_node(&m, "ear_l", torsoNode, 0, 1.62f, -0.15f, meshEarL);
+        mesh_add_loft(&m.meshes[meshEarL], el_r, 5, 12, 1, 1, 0, 1);
+        f3d_add_node(&m, "ear_l", torsoNode, 0, 1.66f, -0.16f, meshEarL);
 
         int meshEarR = f3d_add_mesh(&m, "ear_r_mesh", matTrim);
-        LoftRing er_r[4] = {
-            {v3(0, 0, 0), 0.08f, 0.06f, 0.95f, 0.92f, 0.95f, 0},
-            {v3(-0.04f, 0.32f, 0.04f), 0.10f, 0.055f, 1.0f, 0.95f, 0.98f, 0},
-            {v3(-0.10f, 0.64f, 0.06f), 0.08f, 0.04f, 1.0f, 0.92f, 0.95f, 0},
-            {v3(-0.16f, 0.86f, 0.08f), 0.025f, 0.02f, 1.0f, 0.85f, 0.90f, 0}
+        LoftRing er_r[5] = {
+            {v3(0, 0, 0), 0.085f, 0.065f, 0.95f, 0.92f, 0.96f, 0},
+            {v3(-0.04f, 0.30f, 0.04f), 0.11f, 0.06f, 1.0f, 0.95f, 0.98f, 0},
+            {v3(-0.10f, 0.60f, 0.06f), 0.095f, 0.045f, 1.0f, 0.92f, 0.95f, 0},
+            {v3(-0.18f, 0.86f, 0.08f), 0.06f, 0.03f, 1.0f, 0.88f, 0.92f, 0},
+            {v3(-0.24f, 1.02f, 0.10f), 0.02f, 0.015f, 1.0f, 0.85f, 0.90f, 0}
         };
-        mesh_add_loft(&m.meshes[meshEarR], er_r, 4, 10, 1, 1, 0, 1);
-        f3d_add_node(&m, "ear_r", torsoNode, 0, 1.62f, 0.15f, meshEarR);
+        mesh_add_loft(&m.meshes[meshEarR], er_r, 5, 12, 1, 1, 0, 1);
+        f3d_add_node(&m, "ear_r", torsoNode, 0, 1.66f, 0.16f, meshEarR);
     }
     if (race == 5 || race == 3) {
         int meshWL = f3d_add_mesh(&m, "wing_l_mesh", matTrim);
-        mesh_add_wing(&m.meshes[meshWL], -1.0f, race == 5 ? 1.05f : 0.85f,
-            race == 5 ? 1.0f : 0.85f, race == 5 ? 0.98f : 0.25f, race == 5 ? 0.92f : 0.35f);
-        f3d_add_node(&m, "wing_l", torsoNode, -0.25f, 0.72f, -0.12f, meshWL);
+        mesh_add_wing(&m.meshes[meshWL], -1.0f, race == 5 ? 1.25f : 0.95f,
+            race == 5 ? 1.0f : 0.90f, race == 5 ? 0.98f : 0.25f, race == 5 ? 0.92f : 0.35f);
+        mesh_add_wing(&m.meshes[meshWL], -1.0f, race == 5 ? 0.82f : 0.65f,
+            ar, ag, ab);
+        f3d_add_node(&m, "wing_l", torsoNode, -0.26f, 0.78f, -0.14f, meshWL);
 
         int meshWR = f3d_add_mesh(&m, "wing_r_mesh", matTrim);
-        mesh_add_wing(&m.meshes[meshWR], 1.0f, race == 5 ? 1.05f : 0.85f,
-            race == 5 ? 1.0f : 0.85f, race == 5 ? 0.98f : 0.25f, race == 5 ? 0.92f : 0.35f);
-        f3d_add_node(&m, "wing_r", torsoNode, -0.25f, 0.72f, 0.12f, meshWR);
+        mesh_add_wing(&m.meshes[meshWR], 1.0f, race == 5 ? 1.25f : 0.95f,
+            race == 5 ? 1.0f : 0.90f, race == 5 ? 0.98f : 0.25f, race == 5 ? 0.92f : 0.35f);
+        mesh_add_wing(&m.meshes[meshWR], 1.0f, race == 5 ? 0.82f : 0.65f,
+            ar, ag, ab);
+        f3d_add_node(&m, "wing_r", torsoNode, -0.26f, 0.78f, 0.14f, meshWR);
     }
 
-    // 4. Sculpted Arms & Sockets
+    // 4. Sculpted Muscular Armored Arms, Elbow Guards & Gauntlets
     for (int side = 0; side < 2; side++) {
-        float sz = (side == 0) ? -0.68f : 0.68f;
+        float sz = (side == 0) ? -0.72f : 0.72f;
         const char *aname = (side == 0) ? "arm_l" : "arm_r";
         int mArm = f3d_add_mesh(&m, side == 0 ? "arm_l_mesh" : "arm_r_mesh", matArmor);
-        LoftRing arm_r[5] = {
-            {v3(0, 0.06f, 0), 0.16f, 0.16f, 0.95f, 0.95f, 0.98f, 0},
-            {v3(0.02f, -0.28f, 0), 0.14f, 0.14f, 0.90f, 0.90f, 0.95f, 0},
-            {v3(0.05f, -0.56f, 0), 0.16f, 0.15f, 0.96f, 0.96f, 0.98f, 0}, // Gauntlet cuff
-            {v3(0.08f, -0.78f, 0), 0.14f, 0.13f, 0.88f, 0.88f, 0.92f, 0},
-            {v3(0.08f, -0.88f, 0), 0.10f, 0.10f, 0.82f, 0.82f, 0.85f, 0}
+        F3dMesh *pa = &m.meshes[mArm];
+        LoftRing arm_r[6] = {
+            {v3(0, 0.08f, 0), 0.18f, 0.18f, 0.98f, 0.98f, 1.0f, 0},
+            {v3(0.02f, -0.22f, 0), 0.15f, 0.15f, 0.92f, 0.92f, 0.96f, 0},
+            {v3(0.04f, -0.42f, 0), 0.17f, 0.16f, 1.00f, 1.00f, 1.00f, 0}, // Elbow guard
+            {v3(0.07f, -0.66f, 0), 0.18f, 0.17f, 0.96f, 0.96f, 1.00f, 0}, // Gauntlet plate
+            {v3(0.09f, -0.82f, 0), 0.14f, 0.13f, 0.90f, 0.90f, 0.94f, 0},
+            {v3(0.09f, -0.92f, 0), 0.11f, 0.11f, 0.86f, 0.86f, 0.90f, 0}
         };
-        mesh_add_loft(&m.meshes[mArm], arm_r, 5, 10, 1, 1, 0.05f, 4);
+        mesh_add_loft(pa, arm_r, 6, 12, 1, 1, 0.06f, 4);
+        mesh_add_bevel_box(pa, v3(0.09f, -0.62f, side == 0 ? -0.14f : 0.14f), v3(0.11f, 0.18f, 0.06f), 0.025f, ar, ag, ab);
         int armNode = f3d_add_node(&m, aname, torsoNode, 0.0f, 0.90f, sz, mArm);
-        f3d_add_node(&m, side == 0 ? "shield_socket" : "weapon_socket", armNode, 0.12f, -0.82f, 0.0f, -1);
+        f3d_add_node(&m, side == 0 ? "shield_socket" : "weapon_socket", armNode, 0.12f, -0.86f, 0.0f, -1);
     }
 
-    // 5. Sculpted Legs & Armored Greaves (pivot at hips y=1.15)
+    // 5. Sculpted Thigh Guards, Pointed Knee Cops, Fluted Greaves & Armored Sabatons
     for (int side = 0; side < 2; side++) {
-        float sz = (side == 0) ? -0.26f : 0.26f;
+        float sz = (side == 0) ? -0.28f : 0.28f;
         int mLeg = f3d_add_mesh(&m, side == 0 ? "leg_l_mesh" : "leg_r_mesh", matArmor);
-        LoftRing leg_r[5] = {
-            {v3(0, 0.02f, 0), 0.19f, 0.19f, 0.88f, 0.88f, 0.92f, 0},
-            {v3(0, -0.45f, 0), 0.16f, 0.16f, 0.85f, 0.85f, 0.90f, 0},
-            {v3(0.03f, -0.78f, 0), 0.18f, 0.17f, 0.96f, 0.96f, 0.98f, 0}, // Knee guard
-            {v3(0.02f, -1.04f, 0), 0.15f, 0.15f, 0.84f, 0.84f, 0.88f, 0},
-            {v3(0.06f, -1.14f, 0), 0.20f, 0.16f, 0.78f, 0.78f, 0.82f, 0}  // Boot
+        F3dMesh *pl = &m.meshes[mLeg];
+        LoftRing leg_r[6] = {
+            {v3(0, 0.04f, 0), 0.21f, 0.21f, 0.92f, 0.92f, 0.96f, 0},
+            {v3(0.02f, -0.38f, 0), 0.18f, 0.18f, 0.88f, 0.88f, 0.94f, 0},
+            {v3(0.04f, -0.62f, 0), 0.20f, 0.19f, 1.00f, 1.00f, 1.00f, 0}, // Knee joint
+            {v3(0.02f, -0.92f, 0), 0.17f, 0.17f, 0.90f, 0.90f, 0.94f, 0},
+            {v3(0.03f, -1.08f, 0), 0.18f, 0.17f, 0.86f, 0.86f, 0.90f, 0},
+            {v3(0.06f, -1.17f, 0), 0.21f, 0.18f, 0.82f, 0.82f, 0.88f, 0}
         };
-        mesh_add_loft(&m.meshes[mLeg], leg_r, 5, 10, 1, 1, 0.04f, 4);
-        mesh_add_bevel_box(&m.meshes[mLeg], v3(0.10f, -1.07f, 0), v3(0.18f, 0.08f, 0.15f), 0.025f, ar * 0.85f, ag * 0.85f, ab * 0.85f);
-        f3d_add_node(&m, side == 0 ? "leg_l" : "leg_r", root, 0.0f, 1.15f, sz, mLeg);
+        mesh_add_loft(pl, leg_r, 6, 12, 1, 1, 0.05f, 4);
+        // Sculpted Knee Cop + Heavy Toe Sabaton
+        mesh_add_bevel_box(pl, v3(0.18f, -0.60f, 0), v3(0.09f, 0.12f, 0.13f), 0.03f, ar, ag, ab);
+        mesh_add_bevel_box(pl, v3(0.14f, -1.09f, 0), v3(0.22f, 0.09f, 0.16f), 0.03f, ar * 0.9f, ag * 0.9f, ab * 0.9f);
+        f3d_add_node(&m, side == 0 ? "leg_l" : "leg_r", root, 0.0f, 1.18f, sz, mLeg);
     }
 
     f3d_save(out_path, &m);
@@ -1143,6 +1187,163 @@ static void sculpt_environment_and_props(const char *models_dir) {
         mesh_add_torus(&m.meshes[ms], v3(0, 0.08f, 0), 1.0f, 0.055f, 32, 6, 0, 1, 1, 1);
         f3d_add_node(&m, "ring", root, 0, 0, 0, ms);
         snprintf(path, sizeof(path), "%s/props/aoe_ring.f3d", models_dir);
+        f3d_save(path, &m); f3d_free(&m);
+    }
+
+    // 11. Full-3D Inverted Sky Dome (looks vivid from ANY 360-degree camera yaw/pitch!)
+    {
+        F3dModel m; f3d_init(&m);
+        int mat = f3d_add_mat(&m, "sky", "textures/env/sky_0.png", "", "textures/env/sky_0.png",
+            rgb(1, 1, 1), rgb(0, 0, 0), rgb(1, 1, 1), 1.0f);
+        int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
+        int ms = f3d_add_mesh(&m, "sky_mesh", mat);
+        F3dMesh *ps = &m.meshes[ms];
+        const int stacks = 16, slices = 32;
+        const float R = 135.0f;
+        int base = ps->vert_count, stride = slices + 1;
+        for (int st = 0; st <= stacks; st++) {
+            float v = (float)st / (float)stacks;
+            float phi = v * (float)M_PI;
+            float sp = sinf(phi), cp = cosf(phi);
+            for (int sl = 0; sl <= slices; sl++) {
+                float u = (float)sl / (float)slices;
+                float th = u * 2.0f * (float)M_PI;
+                Vec3 p = v3(R * sp * cosf(th), R * cp, R * sp * sinf(th));
+                // Inward normals so inside of dome illuminates cleanly
+                Vec3 n = v3(-sp * cosf(th), -cp, -sp * sinf(th));
+                mesh_push_v(ps, p, n, u, v, 1.0f, 1.0f, 1.0f);
+            }
+        }
+        for (int st = 0; st < stacks; st++) {
+            for (int sl = 0; sl < slices; sl++) {
+                int a = base + st * stride + sl, b = a + 1;
+                int c = base + (st + 1) * stride + sl, d = c + 1;
+                // Reversed winding for inside-facing sphere
+                mesh_push_tri(ps, a, c, b);
+                mesh_push_tri(ps, b, c, d);
+            }
+        }
+        f3d_add_node(&m, "sky", root, 0, 0, 0, ms);
+        snprintf(path, sizeof(path), "%s/env/skydome.f3d", models_dir);
+        f3d_save(path, &m); f3d_free(&m);
+    }
+
+    // 12. 6 Crazy Volumetric 3D Skill & Ultimate VFX Meshes!
+    // 12a. slash_crescent.f3d (curved 160-deg sweeping 3D energy blade arc)
+    {
+        F3dModel m; f3d_init(&m);
+        int mat = f3d_add_mat(&m, "fx", "textures/vfx/vfx3d_0.png", "", "textures/vfx/vfx3d_0.png",
+            rgb(1, 1, 1), rgb(1, 1, 1), rgb(1, 1, 1), 1.0f);
+        int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
+        int ms = f3d_add_mesh(&m, "crescent_mesh", mat);
+        F3dMesh *pm = &m.meshes[ms];
+        const int segs = 24;
+        for (int i = 0; i < segs; i++) {
+            float t0 = (float)i / segs, t1 = (float)(i + 1) / segs;
+            float a0 = (t0 - 0.5f) * 2.75f, a1 = (t1 - 0.5f) * 2.75f;
+            float rIn0 = 1.45f + 0.55f * (1.0f - sinf(t0 * (float)M_PI));
+            float rOut0 = 2.65f, rIn1 = 1.45f + 0.55f * (1.0f - sinf(t1 * (float)M_PI)), rOut1 = 2.65f;
+            float th0 = 0.24f * sinf(t0 * (float)M_PI), th1 = 0.24f * sinf(t1 * (float)M_PI);
+            Vec3 p0i = v3(cosf(a0) * rIn0, 0.0f, sinf(a0) * rIn0);
+            Vec3 p0o = v3(cosf(a0) * rOut0, 0.0f, sinf(a0) * rOut0);
+            Vec3 p1i = v3(cosf(a1) * rIn1, 0.0f, sinf(a1) * rIn1);
+            Vec3 p1o = v3(cosf(a1) * rOut1, 0.0f, sinf(a1) * rOut1);
+            Vec3 p0m = v3(cosf(a0) * 2.10f, th0, sinf(a0) * 2.10f);
+            Vec3 p1m = v3(cosf(a1) * 2.10f, th1, sinf(a1) * 2.10f);
+            mesh_add_flat_quad(pm, p0i, p0m, p1m, p1i, t0, 0, t1, 0.5f, 1, 1, 1);
+            mesh_add_flat_quad(pm, p0m, p0o, p1o, p1m, t0, 0.5f, t1, 1.0f, 1, 1, 1);
+        }
+        f3d_add_node(&m, "vfx", root, 0, 0, 0, ms);
+        snprintf(path, sizeof(path), "%s/vfx/slash_crescent.f3d", models_dir);
+        f3d_save(path, &m); f3d_free(&m);
+    }
+
+    // 12b. vortex_spiral.f3d (spiraling 3D whirlwind / blizzard funnel)
+    {
+        F3dModel m; f3d_init(&m);
+        int mat = f3d_add_mat(&m, "fx", "textures/vfx/vfx3d_0.png", "", "textures/vfx/vfx3d_0.png",
+            rgb(1, 1, 1), rgb(1, 1, 1), rgb(1, 1, 1), 1.0f);
+        int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
+        int ms = f3d_add_mesh(&m, "vortex_mesh", mat);
+        LoftRing vr[7];
+        for (int i = 0; i < 7; i++) {
+            float t = i / 6.0f;
+            float rad = 0.75f + t * 2.45f;
+            vr[i] = (LoftRing){v3(0, t * 4.4f, 0), rad, rad, 1, 1, 1, t * 4.5f};
+        }
+        mesh_add_loft(&m.meshes[ms], vr, 7, 16, 0, 0, 0.34f, 4);
+        f3d_add_node(&m, "vfx", root, 0, 0, 0, ms);
+        snprintf(path, sizeof(path), "%s/vfx/vortex_spiral.f3d", models_dir);
+        f3d_save(path, &m); f3d_free(&m);
+    }
+
+    // 12c. ice_eruption.f3d (7 towering jagged upward-bursting crystal spires!)
+    {
+        F3dModel m; f3d_init(&m);
+        int mat = f3d_add_mat(&m, "fx", "textures/vfx/vfx3d_0.png", "", "textures/vfx/vfx3d_0.png",
+            rgb(1, 1, 1), rgb(1, 1, 1), rgb(1, 1, 1), 1.0f);
+        int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
+        int ms = f3d_add_mesh(&m, "eruption_mesh", mat);
+        mesh_add_crystal(&m.meshes[ms], v3(0, 0, 0), 3.6f, 0.72f, 0, 0, 1, 1, 1);
+        for (int s = 0; s < 6; s++) {
+            float a = s * (float)M_PI / 3.0f;
+            mesh_add_crystal(&m.meshes[ms], v3(cosf(a) * 1.15f, 0, sinf(a) * 1.15f),
+                2.5f + (s % 2) * 0.55f, 0.48f, cosf(a) * 0.65f, sinf(a) * 0.65f, 0.9f, 0.98f, 1.0f);
+        }
+        f3d_add_node(&m, "vfx", root, 0, 0, 0, ms);
+        snprintf(path, sizeof(path), "%s/vfx/ice_eruption.f3d", models_dir);
+        f3d_save(path, &m); f3d_free(&m);
+    }
+
+    // 12d. fire_pillar.f3d (blazing flame spire + volcanic crater crown)
+    {
+        F3dModel m; f3d_init(&m);
+        int mat = f3d_add_mat(&m, "fx", "textures/vfx/vfx3d_1.png", "", "textures/vfx/vfx3d_1.png",
+            rgb(1, 1, 1), rgb(1, 1, 1), rgb(1, 1, 1), 1.0f);
+        int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
+        int ms = f3d_add_mesh(&m, "pillar_mesh", mat);
+        LoftRing fp[6] = {
+            {v3(0, 0.0f, 0), 1.65f, 1.65f, 1, 1, 1, 0},
+            {v3(0, 1.1f, 0), 1.15f, 1.15f, 1, 1, 1, 1.2f},
+            {v3(0, 2.3f, 0), 1.45f, 1.45f, 1, 1, 1, 2.4f},
+            {v3(0, 3.6f, 0), 1.05f, 1.05f, 1, 1, 1, 3.6f},
+            {v3(0, 4.8f, 0), 0.55f, 0.55f, 1, 1, 1, 4.8f},
+            {v3(0, 5.6f, 0), 0.12f, 0.12f, 1, 1, 1, 5.5f}
+        };
+        mesh_add_loft(&m.meshes[ms], fp, 6, 14, 1, 1, 0.28f, 5);
+        mesh_add_torus(&m.meshes[ms], v3(0, 0.25f, 0), 1.85f, 0.22f, 20, 6, 0, 1, 0.8f, 0.4f);
+        f3d_add_node(&m, "vfx", root, 0, 0, 0, ms);
+        snprintf(path, sizeof(path), "%s/vfx/fire_pillar.f3d", models_dir);
+        f3d_save(path, &m); f3d_free(&m);
+    }
+
+    // 12e. dome_burst.f3d (geodesic nova sphere)
+    {
+        F3dModel m; f3d_init(&m);
+        int mat = f3d_add_mat(&m, "fx", "textures/vfx/vfx3d_0.png", "", "textures/vfx/vfx3d_0.png",
+            rgb(1, 1, 1), rgb(1, 1, 1), rgb(1, 1, 1), 1.0f);
+        int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
+        int ms = f3d_add_mesh(&m, "dome_mesh", mat);
+        mesh_add_ellipsoid(&m.meshes[ms], v3(0, 0, 0), v3(1.0f, 1.0f, 1.0f), 12, 18, 1, 1, 1, 0.08f, 6);
+        f3d_add_node(&m, "vfx", root, 0, 0, 0, ms);
+        snprintf(path, sizeof(path), "%s/vfx/dome_burst.f3d", models_dir);
+        f3d_save(path, &m); f3d_free(&m);
+    }
+
+    // 12f. meteor_core.f3d (jagged glowing meteor / comet)
+    {
+        F3dModel m; f3d_init(&m);
+        int mat = f3d_add_mat(&m, "fx", "textures/vfx/vfx3d_1.png", "", "textures/vfx/vfx3d_1.png",
+            rgb(1, 1, 1), rgb(1, 1, 1), rgb(1, 1, 1), 1.0f);
+        int root = f3d_add_node(&m, "root", -1, 0, 0, 0, -1);
+        int ms = f3d_add_mesh(&m, "meteor_mesh", mat);
+        mesh_add_ellipsoid(&m.meshes[ms], v3(0, 0, 0), v3(1.2f, 1.35f, 1.2f), 8, 12, 1, 1, 1, 0.24f, 5);
+        for (int s = 0; s < 5; s++) {
+            float a = s * 1.25f;
+            mesh_add_crystal(&m.meshes[ms], v3(cosf(a) * 0.45f, 0.55f, sinf(a) * 0.45f), 2.1f, 0.36f, -cosf(a) * 0.25f, -sinf(a) * 0.25f, 1, 0.9f, 0.6f);
+        }
+        f3d_add_node(&m, "vfx", root, 0, 0, 0, ms);
+        snprintf(path, sizeof(path), "%s/vfx/meteor_core.f3d", models_dir);
         f3d_save(path, &m); f3d_free(&m);
     }
 }

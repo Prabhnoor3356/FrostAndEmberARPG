@@ -73,12 +73,12 @@ static void paint_pbr_surface(
                 else if (n1 > 0.72f) em = (n1 - 0.72f) * 1.8f;
             }
 
-            float shade = (0.58f + h * 0.62f) * edge + (grain - 0.15f) * 0.45f;
+            float shade = clampf((0.84f + h * 0.44f) * edge + (grain - 0.12f) * 0.30f, 0.52f, 1.38f);
             RGB col = rgb_lerp(base_c, accent_c, clampf(n2 * 0.85f, 0.0f, 1.0f));
             if (diff) {
-                put_px(diff, sz, x, y, col.r * shade + glow_c.r * em * 0.45f,
-                       col.g * shade + glow_c.g * em * 0.45f,
-                       col.b * shade + glow_c.b * em * 0.45f, 255.0f);
+                put_px(diff, sz, x, y, col.r * shade + glow_c.r * em * 0.58f,
+                       col.g * shade + glow_c.g * em * 0.58f,
+                       col.b * shade + glow_c.b * em * 0.58f, 255.0f);
             }
             if (spec) {
                 float sv = clampf(sp * 255.0f * (0.75f + grain), 20.0f, 255.0f);
@@ -500,6 +500,78 @@ static void paint_item_icon_512(uint8_t *buf, int sz, int cat, int sub_id, int v
                 float glow = (0.20f - d) / 0.20f;
                 put_px(buf, sz, x, y, mat.r, mat.g, mat.b, glow * 72.0f);
             }
+        }
+    }
+}
+
+// =========================================================================
+// BRIGHT NIGHT-VISION 3D SKY DOME & VOLUMETRIC 3D VFX TEXTURES
+// =========================================================================
+
+static void paint_skydome_tex(uint8_t *buf, int w, int h, int biome) {
+    static const RGB zenith_c[6] = {
+        {22, 46, 86}, {32, 28, 92}, {58, 18, 42}, {74, 24, 16}, {26, 52, 92}, {28, 44, 78}
+    };
+    static const RGB horizon_c[6] = {
+        {78, 162, 224}, {108, 94, 225}, {178, 52, 96}, {235, 102, 44}, {96, 178, 232}, {182, 118, 68}
+    };
+    static const RGB aura_c[6] = {
+        {86, 238, 255}, {165, 148, 255}, {248, 72, 128}, {255, 165, 62}, {108, 235, 255}, {255, 212, 96}
+    };
+    RGB zc = zenith_c[biome % 6];
+    RGB hc = horizon_c[biome % 6];
+    RGB ac = aura_c[biome % 6];
+    uint32_t seed = (uint32_t)(biome * 409 + 19);
+
+    for (int y = 0; y < h; y++) {
+        float v = y / (float)(h - 1); // 0=zenith .. 1=bottom horizon
+        float hband = clampf(powf(v, 1.35f), 0.0f, 1.0f);
+        for (int x = 0; x < w; x++) {
+            float u = x / (float)(w - 1);
+            // Seamless periodic X via cosine/sine lookup on azimuth
+            float ang = u * 2.0f * (float)M_PI;
+            float sx = cosf(ang) * 2.4f + 4.0f;
+            float sz = sinf(ang) * 2.4f + 4.0f;
+            float n = fbm2d(sx, v * 3.5f + sz * 0.4f, seed, 4);
+            float aur = powf(sinf(ang * 3.0f + n * 4.2f) * 0.5f + 0.5f, 2.0f)
+                      * expf(-powf((v - 0.44f) * 4.5f, 2.0f));
+            float star = (hash2d_f(x, y, seed + 17U) > 0.9965f && v < 0.65f) ? 1.0f : 0.0f;
+            float ridge = 0.78f + 0.09f * fbm2d(sx * 2.2f, sz * 2.2f, seed + 77U, 3);
+
+            float r = lerpf(zc.r, hc.r, hband) + ac.r * aur * 0.58f + star * 210.0f + n * 18.0f;
+            float g = lerpf(zc.g, hc.g, hband) + ac.g * aur * 0.58f + star * 225.0f + n * 18.0f;
+            float b = lerpf(zc.b, hc.b, hband) + ac.b * aur * 0.62f + star * 255.0f + n * 22.0f;
+
+            if (v > ridge) {
+                float df = clampf((v - ridge) * 7.0f, 0.0f, 1.0f);
+                r = lerpf(hc.r * 0.65f, zc.r * 1.15f + 24.0f, df);
+                g = lerpf(hc.g * 0.65f, zc.g * 1.15f + 26.0f, df);
+                b = lerpf(hc.b * 0.70f, zc.b * 1.18f + 36.0f, df);
+            }
+            put_px(buf, w, x, y, r, g, b, 255.0f);
+        }
+    }
+}
+
+static void paint_vfx_3d_tex(uint8_t *buf, int sz, int kind) {
+    // Seamless glowing plasma ribbons for 3D spell meshes (0=Ice, 1=Fire, 2=Gold, 3=Crimson)
+    static const RGB cores[4] = {
+        {135, 242, 255}, {255, 165, 58}, {255, 232, 128}, {255, 88, 138}
+    };
+    RGB c = cores[kind % 4];
+    uint32_t seed = (uint32_t)(kind * 521 + 33);
+    for (int y = 0; y < sz; y++) {
+        float v = y / (float)(sz - 1);
+        float edge_fade = sinf(v * (float)M_PI);
+        for (int x = 0; x < sz; x++) {
+            float u = x / (float)(sz - 1);
+            float streak = sinf((u * 12.0f + v * 6.0f) * (float)M_PI) * 0.5f + 0.5f;
+            float n = fbm2d(u * 6.0f, v * 6.0f, seed, 3);
+            float intensity = clampf((0.45f + streak * 0.45f + n * 0.40f) * (0.45f + 0.55f * edge_fade), 0.15f, 1.0f);
+            float r = lerpf(c.r, 255.0f, intensity * 0.55f);
+            float g = lerpf(c.g, 255.0f, intensity * 0.55f);
+            float b = lerpf(c.b, 255.0f, intensity * 0.55f);
+            put_px(buf, sz, x, y, r, g, b, intensity * 255.0f);
         }
     }
 }

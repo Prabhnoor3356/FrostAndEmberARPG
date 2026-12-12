@@ -46,131 +46,144 @@ static void *worker_textures_and_audio(void *arg_ptr) {
     int nw = wa->num_workers;
     char dir[512], name[128], path[512];
 
-    uint8_t *buf2560 = (uint8_t *)malloc(2560U * 1440U * 4U);
-    uint8_t *buf2048 = (uint8_t *)malloc(2048U * 2048U * 4U);
-    uint8_t *buf1440 = (uint8_t *)malloc(1440U * 1440U * 4U);
-    uint8_t *buf1024 = (uint8_t *)malloc(1024U * 1024U * 4U);
+    uint8_t *buf2048w = (uint8_t *)malloc(2048U * 1024U * 4U);
+    uint8_t *buf1920  = (uint8_t *)malloc(1920U * 1080U * 4U);
+    uint8_t *buf1024  = (uint8_t *)malloc(1024U * 1024U * 4U);
     uint8_t *buf1024b = (uint8_t *)malloc(1024U * 1024U * 4U);
-    uint8_t *buf512  = (uint8_t *)malloc(512U * 512U * 4U);
+    uint8_t *buf512   = (uint8_t *)malloc(512U * 512U * 4U);
 
-    // 1. 10 Studio 2560x1440 Backdrops
+    // 1. 10 Studio 1080p/1440p Backdrops & 6 Full-3D Sky Domes (2048x1024)
     snprintf(dir, sizeof(dir), "%s/backdrops", G_ROOT);
     for (int i = wid; i < 10; i += nw) {
-        render_backdrop_1440p(buf2560, 2560, 1440, i);
+        render_backdrop_1440p(buf1920, 1920, 1080, i);
         snprintf(path, sizeof(path), "%s/bg_%d.png", dir, i);
-        write_png_rgba(path, 2560, 1440, buf2560);
+        write_png_rgba(path, 1920, 1080, buf1920);
         atomic_fetch_add(&G_COUNT, 1);
     }
+    snprintf(dir, sizeof(dir), "%s/textures/env", G_ROOT);
+    for (int bi = wid; bi < 6; bi += nw) {
+        paint_skydome_tex(buf2048w, 2048, 1024, bi);
+        snprintf(path, sizeof(path), "%s/sky_%d.png", dir, bi);
+        write_png_rgba(path, 2048, 1024, buf2048w);
+        atomic_fetch_add(&G_COUNT, 1);
+    }
+    if (wid == 0) {
+        snprintf(dir, sizeof(dir), "%s/textures/vfx", G_ROOT);
+        for (int k = 0; k < 4; k++) {
+            paint_vfx_3d_tex(buf512, 512, k);
+            snprintf(path, sizeof(path), "%s/vfx3d_%d.png", dir, k);
+            write_png_rgba(path, 512, 512, buf512);
+            atomic_fetch_add(&G_COUNT, 1);
+        }
+    }
 
-    // 2. 24 Ray-Marched 1440x1440 Portraits (6 Races + 12 Bosses + 6 Pets)
+    // 2. 24 Ray-Marched 1024x1024 Portraits (6 Races + 12 Bosses + 6 Pets)
     snprintf(dir, sizeof(dir), "%s/portraits", G_ROOT);
     for (int i = wid; i < 24; i += nw) {
         if (i < 6) {
-            render_raymarched_portrait(buf1440, 1440, 0, i);
+            render_raymarched_portrait(buf1024, 1024, 0, i);
             snprintf(path, sizeof(path), "%s/race_%d.png", dir, i);
         } else if (i < 18) {
-            render_raymarched_portrait(buf1440, 1440, 1, i - 6);
+            render_raymarched_portrait(buf1024, 1024, 1, i - 6);
             snprintf(path, sizeof(path), "%s/boss_%d.png", dir, i - 6);
         } else {
-            render_raymarched_portrait(buf1440, 1440, 2, i - 18);
+            render_raymarched_portrait(buf1024, 1024, 2, i - 18);
             snprintf(path, sizeof(path), "%s/pet_%d.png", dir, i - 18);
         }
-        write_png_rgba(path, 1440, 1440, buf1440);
+        write_png_rgba(path, 1024, 1024, buf1024);
         atomic_fetch_add(&G_COUNT, 1);
     }
 
-    // 3. 12 Story Bosses PBR Maps (2048x2048 diffuse + 1024x1024 spec & emis)
+    // 3. 12 Story Bosses PBR Maps (1024x1024 diffuse + 512x512 spec & emis)
     snprintf(dir, sizeof(dir), "%s/textures/bosses", G_ROOT);
     for (int b = wid; b < 12; b += nw) {
-        RGB pri = (b >= 9) ? rgb(215, 58, 32) : (b <= 2 ? rgb(56, 188, 246)
-            : rgb(85 + ((b * 59) % 150), 70 + ((b * 97) % 145), 115 + ((b * 131) % 130)));
-        RGB acc = (b >= 9) ? rgb(255, 165, 52) : rgb(155, 228, 255);
-        RGB glow = (b >= 9) ? rgb(255, 95, 22) : ((b >= 6 && b <= 8) ? rgb(244, 42, 85) : rgb(75, 225, 255));
+        RGB pri = (b >= 9) ? rgb(235, 78, 42) : (b <= 2 ? rgb(72, 204, 252)
+            : rgb(105 + ((b * 59) % 140), 92 + ((b * 97) % 135), 135 + ((b * 131) % 115)));
+        RGB acc = (b >= 9) ? rgb(255, 185, 72) : rgb(185, 238, 255);
+        RGB glow = (b >= 9) ? rgb(255, 110, 32) : ((b >= 6 && b <= 8) ? rgb(250, 58, 98) : rgb(95, 232, 255));
         snprintf(name, sizeof(name), "boss_%d", b);
-        gen_pbr_trio(dir, name, 2048, 1024, 1024, (b % 2 == 0) ? 3 : 1, pri, acc, glow, 5000U + (uint32_t)b * 97U, buf2048, buf1024, buf1024b);
+        gen_pbr_trio(dir, name, 1024, 512, 512, (b % 2 == 0) ? 3 : 1, pri, acc, glow, 5000U + (uint32_t)b * 97U, buf1024, buf512, buf1024b);
     }
 
-    // 4. 6 Biomes PBR Environment Maps (2048x2048 floor/wall/floor_alt + 1024x1024 pillar/ice/spec)
+    // 4. 6 Bright Night-Vision Biomes PBR Environment Maps (1024 diffuse + 512 spec)
     static const RGB b_floor[6] = {
-        {58, 108, 152}, {68, 72, 138}, {72, 44, 62}, {92, 42, 32}, {52, 76, 108}, {46, 62, 88}
+        {108, 158, 205}, {118, 122, 192}, {128, 86, 108}, {152, 84, 62}, {98, 134, 178}, {96, 122, 162}
     };
     static const RGB b_wall[6] = {
-        {86, 135, 178}, {96, 102, 172}, {108, 62, 84}, {122, 56, 42}, {78, 104, 142}, {72, 88, 120}
+        {138, 185, 226}, {148, 152, 218}, {162, 108, 128}, {182, 102, 78}, {132, 162, 202}, {126, 148, 184}
     };
     static const RGB b_glow[6] = {
-        {64, 215, 255}, {148, 128, 255}, {235, 48, 88}, {255, 112, 28}, {68, 205, 255}, {250, 175, 48}
+        {86, 225, 255}, {168, 148, 255}, {245, 72, 108}, {255, 132, 42}, {88, 218, 255}, {255, 192, 68}
     };
     snprintf(dir, sizeof(dir), "%s/textures/env", G_ROOT);
     for (int bi = wid; bi < 6; bi += nw) {
-        RGB fl = b_floor[bi], fl2 = rgb(fl.r * 1.25f, fl.g * 1.25f, fl.b * 1.30f);
-        RGB wl = b_wall[bi], wl2 = rgb(wl.r * 0.78f, wl.g * 0.82f, wl.b * 0.88f);
+        RGB fl = b_floor[bi], fl2 = rgb(fminf(255, fl.r * 1.24f), fminf(255, fl.g * 1.24f), fminf(255, fl.b * 1.26f));
+        RGB wl = b_wall[bi], wl2 = rgb(wl.r * 0.85f, wl.g * 0.88f, wl.b * 0.92f);
         RGB gl = b_glow[bi];
         snprintf(name, sizeof(name), "biome_%d_floor", bi);
-        gen_pbr_trio(dir, name, 2048, 1024, 0, 0, fl, fl2, gl, 7100U + (uint32_t)bi * 31U, buf2048, buf1024, NULL);
+        gen_pbr_trio(dir, name, 1024, 512, 0, 0, fl, fl2, gl, 7100U + (uint32_t)bi * 31U, buf1024, buf512, NULL);
         snprintf(name, sizeof(name), "biome_%d_floor_alt", bi);
-        gen_pbr_trio(dir, name, 2048, 0, 0, 2, rgb(fl.r * 0.9f, fl.g * 1.05f, fl.b * 1.15f), fl2, gl, 7200U + (uint32_t)bi * 31U, buf2048, NULL, NULL);
+        gen_pbr_trio(dir, name, 1024, 0, 0, 2, rgb(fl.r * 0.96f, fl.g * 1.08f, fminf(255, fl.b * 1.16f)), fl2, gl, 7200U + (uint32_t)bi * 31U, buf1024, NULL, NULL);
         snprintf(name, sizeof(name), "biome_%d_wall", bi);
-        gen_pbr_trio(dir, name, 2048, 1024, 0, 0, wl, wl2, gl, 7300U + (uint32_t)bi * 31U, buf2048, buf1024, NULL);
+        gen_pbr_trio(dir, name, 1024, 512, 0, 0, wl, wl2, gl, 7300U + (uint32_t)bi * 31U, buf1024, buf512, NULL);
         snprintf(name, sizeof(name), "biome_%d_pillar", bi);
-        gen_pbr_trio(dir, name, 1024, 1024, 0, 4, wl, fl2, gl, 7400U + (uint32_t)bi * 31U, buf1024, buf1024b, NULL);
+        gen_pbr_trio(dir, name, 1024, 512, 0, 4, wl, fl2, gl, 7400U + (uint32_t)bi * 31U, buf1024, buf512, NULL);
         snprintf(name, sizeof(name), "biome_%d_ice", bi);
-        gen_pbr_trio(dir, name, 1024, 512, 512, 2, rgb(64, 185, 240), rgb(195, 242, 255), rgb(72, 225, 255), 7500U + (uint32_t)bi * 31U, buf1024, buf512, buf512);
+        gen_pbr_trio(dir, name, 512, 512, 512, 2, rgb(92, 205, 250), rgb(215, 248, 255), rgb(98, 235, 255), 7500U + (uint32_t)bi * 31U, buf512, buf1024, buf1024b);
     }
     if (wid == 0) {
-        gen_pbr_trio(dir, "spike", 1024, 512, 0, 1, rgb(148, 156, 168), rgb(225, 232, 242), rgb(255, 65, 65), 8001U, buf1024, buf512, NULL);
-        gen_pbr_trio(dir, "portal", 1024, 1024, 1024, 4, rgb(42, 168, 228), rgb(165, 238, 255), rgb(56, 215, 255), 8002U, buf1024, buf1024b, buf1024b);
+        gen_pbr_trio(dir, "spike", 512, 512, 0, 1, rgb(172, 180, 194), rgb(235, 242, 250), rgb(255, 85, 85), 8001U, buf512, buf1024, NULL);
+        gen_pbr_trio(dir, "portal", 512, 512, 512, 4, rgb(64, 192, 245), rgb(185, 245, 255), rgb(82, 228, 255), 8002U, buf512, buf1024, buf1024b);
         snprintf(dir, sizeof(dir), "%s/textures/props", G_ROOT);
-        gen_pbr_trio(dir, "chest", 1024, 1024, 1024, 1, rgb(138, 92, 48), rgb(245, 198, 65), rgb(250, 204, 21), 8100U, buf1024, buf1024b, buf1024b);
-        gen_pbr_trio(dir, "shrine", 1024, 1024, 1024, 2, rgb(118, 148, 182), rgb(186, 235, 255), rgb(64, 218, 255), 8101U, buf1024, buf1024b, buf1024b);
-        gen_pbr_trio(dir, "blue_gem", 1024, 1024, 1024, 2, rgb(45, 175, 248), rgb(215, 248, 255), rgb(78, 228, 255), 8102U, buf1024, buf1024b, buf1024b);
+        gen_pbr_trio(dir, "chest", 512, 512, 512, 1, rgb(168, 114, 62), rgb(250, 208, 78), rgb(255, 215, 42), 8100U, buf512, buf1024, buf1024b);
+        gen_pbr_trio(dir, "shrine", 512, 512, 512, 2, rgb(142, 174, 212), rgb(206, 242, 255), rgb(88, 228, 255), 8101U, buf512, buf1024, buf1024b);
+        gen_pbr_trio(dir, "blue_gem", 512, 512, 512, 2, rgb(65, 195, 255), rgb(225, 250, 255), rgb(96, 238, 255), 8102U, buf512, buf1024, buf1024b);
     }
 
-    // 5. 6 Races PBR Skins (Base + Tier1 + Tier2 = 18 Armor Skins @2048 + Spec/Emis)
+    // 5. 6 Races PBR Skins (Base + Tier1 + Tier2 = 18 Armor Skins @1024 + Spec/Emis @512)
     snprintf(dir, sizeof(dir), "%s/textures/races", G_ROOT);
     for (int r = wid; r < 6; r += nw) {
         RGB pri = race_primary_c(r), acc = race_accent_c(r);
         snprintf(name, sizeof(name), "race_%d", r);
-        gen_pbr_trio(dir, name, 2048, 1024, 512, 1, pri, acc, acc, 1000U + (uint32_t)r * 59U, buf2048, buf1024, buf512);
-        // Armor Upgrade Skins (Tier 1 Runic & Tier 2 Mythic Gold)
+        gen_pbr_trio(dir, name, 1024, 512, 512, 1, pri, acc, acc, 1000U + (uint32_t)r * 59U, buf1024, buf512, buf1024b);
         snprintf(name, sizeof(name), "race_%d_t1", r);
-        gen_pbr_trio(dir, name, 2048, 0, 0, 4, rgb_lerp(pri, acc, 0.35f), rgb(225, 245, 255), acc, 1200U + (uint32_t)r * 59U, buf2048, NULL, NULL);
+        gen_pbr_trio(dir, name, 1024, 0, 0, 4, rgb_lerp(pri, acc, 0.35f), rgb(225, 245, 255), acc, 1200U + (uint32_t)r * 59U, buf1024, NULL, NULL);
         snprintf(name, sizeof(name), "race_%d_t2", r);
-        gen_pbr_trio(dir, name, 2048, 0, 0, 3, rgb_lerp(pri, rgb(250, 198, 48), 0.40f), rgb(255, 235, 155), rgb(255, 200, 50), 1400U + (uint32_t)r * 59U, buf2048, NULL, NULL);
+        gen_pbr_trio(dir, name, 1024, 0, 0, 3, rgb_lerp(pri, rgb(252, 208, 62), 0.42f), rgb(255, 238, 165), rgb(255, 210, 62), 1400U + (uint32_t)r * 59U, buf1024, NULL, NULL);
     }
 
-    // 6. 8 Enemies & 6 Pets & 15 Weapons & 6 Gear Slots PBR Maps
+    // 6. 8 Enemies & 6 Pets & 15 Weapons & 6 Gear Slots PBR Maps (fast 1024/512)
     snprintf(dir, sizeof(dir), "%s/textures/enemies", G_ROOT);
     for (int e = wid; e < 8; e += nw) {
-        RGB base = rgb(75 + (e * 47) % 165, 88 + (e * 83) % 150, 122 + (e * 113) % 128);
-        RGB acc = rgb(185, 225, 255);
-        RGB glow = (e == 2 || e == 6) ? rgb(255, 105, 32) : ((e == 3 || e == 5) ? rgb(244, 52, 92) : rgb(68, 225, 255));
+        RGB base = rgb(105 + (e * 47) % 145, 118 + (e * 83) % 130, 148 + (e * 113) % 105);
+        RGB acc = rgb(205, 235, 255);
+        RGB glow = (e == 2 || e == 6) ? rgb(255, 120, 42) : ((e == 3 || e == 5) ? rgb(250, 68, 108) : rgb(88, 232, 255));
         snprintf(name, sizeof(name), "en_%d", e);
-        gen_pbr_trio(dir, name, 1024, 1024, 512, (e % 2 == 0) ? 2 : 3, base, acc, glow, 3000U + (uint32_t)e * 73U, buf1024, buf1024b, buf512);
+        gen_pbr_trio(dir, name, 1024, 512, 512, (e % 2 == 0) ? 2 : 3, base, acc, glow, 3000U + (uint32_t)e * 73U, buf1024, buf512, buf1024b);
     }
     snprintf(dir, sizeof(dir), "%s/textures/pets", G_ROOT);
     for (int p = wid; p < 6; p += nw) {
         snprintf(name, sizeof(name), "pet_%d", p);
-        gen_pbr_trio(dir, name, 1024, 0, 512, 2, race_primary_c(p), race_accent_c(p), race_accent_c(p), 3500U + (uint32_t)p * 41U, buf1024, NULL, buf512);
+        gen_pbr_trio(dir, name, 512, 0, 512, 2, race_primary_c(p), race_accent_c(p), race_accent_c(p), 3500U + (uint32_t)p * 41U, buf512, NULL, buf1024b);
     }
     snprintf(dir, sizeof(dir), "%s/textures/weapons", G_ROOT);
     for (int w = wid; w < 15; w += nw) {
-        RGB blade = rgb(188, 204, 222), acc = rgb(245, 204, 65), glow = rgb(95, 195, 255);
-        if (w >= 4 && w <= 6) { blade = rgb(248, 102, 34); glow = rgb(255, 138, 32); }
-        else if (w >= 7 && w <= 10) { blade = rgb(72, 212, 255); glow = rgb(125, 238, 255); }
-        else if (w >= 11) { blade = rgb(118, 148, 196); glow = rgb(105, 210, 255); }
+        RGB blade = rgb(202, 218, 236), acc = rgb(252, 212, 78), glow = rgb(115, 210, 255);
+        if (w >= 4 && w <= 6) { blade = rgb(252, 118, 42); glow = rgb(255, 152, 42); }
+        else if (w >= 7 && w <= 10) { blade = rgb(88, 224, 255); glow = rgb(142, 244, 255); }
+        else if (w >= 11) { blade = rgb(138, 168, 214); glow = rgb(125, 222, 255); }
         snprintf(name, sizeof(name), "wpn_%d", w);
-        gen_pbr_trio(dir, name, 2048, 512, 512, 1, blade, acc, glow, 4000U + (uint32_t)w * 67U, buf2048, buf512, buf512);
-        // 3 variant finishes
+        gen_pbr_trio(dir, name, 1024, 512, 512, 1, blade, acc, glow, 4000U + (uint32_t)w * 67U, buf1024, buf512, buf1024b);
         for (int v = 1; v <= 3; v++) {
             snprintf(name, sizeof(name), "wpn_%d_v%d", w, v);
-            RGB vb = rgb_lerp(blade, rgb(250 - v * 40, 120 + v * 35, 80 + v * 50), 0.45f);
-            gen_pbr_trio(dir, name, 2048, 0, 0, 1, vb, acc, glow, 4200U + (uint32_t)w * 67U + (uint32_t)v * 13U, buf2048, NULL, NULL);
+            RGB vb = rgb_lerp(blade, rgb(250 - v * 35, 130 + v * 35, 95 + v * 45), 0.45f);
+            gen_pbr_trio(dir, name, 512, 0, 0, 1, vb, acc, glow, 4200U + (uint32_t)w * 67U + (uint32_t)v * 13U, buf512, NULL, NULL);
         }
     }
     snprintf(dir, sizeof(dir), "%s/textures/gear", G_ROOT);
     for (int g = wid; g < 6; g += nw) {
         snprintf(name, sizeof(name), "gear_%d", g);
-        gen_pbr_trio(dir, name, 1024, 512, 0, 1, rgb(142, 178, 224), rgb(248, 205, 72), rgb(64, 212, 255), 4800U + (uint32_t)g * 37U, buf1024, buf512, NULL);
+        gen_pbr_trio(dir, name, 512, 512, 0, 1, rgb(162, 194, 236), rgb(252, 212, 82), rgb(82, 222, 255), 4800U + (uint32_t)g * 37U, buf512, buf1024, NULL);
     }
 
     // 7. 512x512 UI Inventory Icons & VFX Sprites
@@ -223,9 +236,8 @@ static void *worker_textures_and_audio(void *arg_ptr) {
         atomic_fetch_add(&G_COUNT, 1);
     }
 
-    free(buf2560);
-    free(buf2048);
-    free(buf1440);
+    free(buf2048w);
+    free(buf1920);
     free(buf1024);
     free(buf1024b);
     free(buf512);
@@ -241,9 +253,9 @@ int main(int argc, char **argv) {
 
     const char *subdirs[] = {
         "fonts", "models/races", "models/weapons", "models/gear",
-        "models/enemies", "models/bosses", "models/pets", "models/env", "models/props",
+        "models/enemies", "models/bosses", "models/pets", "models/env", "models/props", "models/vfx",
         "textures/races", "textures/weapons", "textures/gear",
-        "textures/enemies", "textures/bosses", "textures/pets", "textures/env", "textures/props",
+        "textures/enemies", "textures/bosses", "textures/pets", "textures/env", "textures/props", "textures/vfx",
         "portraits", "backdrops", "weapons", "gear", "vfx", "ui", "audio"
     };
     char dir[512], path[512];
@@ -260,7 +272,7 @@ int main(int argc, char **argv) {
 
     snprintf(fnt_p, sizeof(fnt_p), "%s/fonts/ui_large.fnt", G_ROOT);
     snprintf(png_p, sizeof(png_p), "%s/fonts/ui_large.png", G_ROOT);
-    generate_fnt_atlas(ttf_disp, ttf_body, fnt_p, png_p, "ui_large.png", 74, 2048, 2048, 3);
+    generate_fnt_atlas(ttf_disp, ttf_body, fnt_p, png_p, "ui_large.png", 64, 1024, 1024, 3);
 
     snprintf(fnt_p, sizeof(fnt_p), "%s/fonts/ui_med.fnt", G_ROOT);
     snprintf(png_p, sizeof(png_p), "%s/fonts/ui_med.png", G_ROOT);

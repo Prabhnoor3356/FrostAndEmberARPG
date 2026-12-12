@@ -103,6 +103,15 @@ public class SettingsScreen extends ScreenAdapter {
         });
         left.add(cbHaptic).colspan(2).left().padTop(6f).row();
 
+        CheckBox cbFreeCam = new CheckBox(" Free-Look 3D Camera (Drag Orbit)", skin);
+        cbFreeCam.setChecked(s.freeOrbitCam);
+        cbFreeCam.addListener(new ChangeListener() {
+            @Override public void changed(ChangeEvent e, Actor a) { s.freeOrbitCam = cbFreeCam.isChecked(); }
+        });
+        left.add(cbFreeCam).colspan(2).left().padTop(6f).row();
+
+        addSliderRow(left, "Camera Look Speed", 0.45f, 2.0f, 0.05f, s.cameraSensitivity, v -> s.cameraSensitivity = v);
+
         // Graphics & Network
         Table right = new Table();
         right.setBackground(skin.getDrawable("panel-frost"));
@@ -149,10 +158,17 @@ public class SettingsScreen extends ScreenAdapter {
         cbDynLights.addListener(new ChangeListener() {
             @Override public void changed(ChangeEvent e, Actor a) { s.dynamicLights = cbDynLights.isChecked(); }
         });
-        right.add(cbDynLights).colspan(2).left().padBottom(8f).row();
+        right.add(cbDynLights).colspan(2).left().padBottom(6f).row();
+
+        CheckBox cbNightVision = new CheckBox(" Night Vision Clarity (Bright 3D)", skin);
+        cbNightVision.setChecked(s.nightVision);
+        cbNightVision.addListener(new ChangeListener() {
+            @Override public void changed(ChangeEvent e, Actor a) { s.nightVision = cbNightVision.isChecked(); }
+        });
+        right.add(cbNightVision).colspan(2).left().padBottom(8f).row();
 
         addSliderRow(right, "Camera Zoom", 0.75f, 1.35f, 0.05f, s.cameraZoom, v -> s.cameraZoom = v);
-        addSliderRow(right, "2.5D Camera Tilt", 34f, 64f, 2f, s.cameraPitchDeg, v -> s.cameraPitchDeg = v);
+        addSliderRow(right, "3D Camera Pitch", 14f, 68f, 2f, s.cameraPitchDeg, v -> s.cameraPitchDeg = v);
 
         TextField tfName = new TextField(s.playerName, skin);
         TextField tfHost = new TextField(s.serverHost, skin);
@@ -189,8 +205,12 @@ public class SettingsScreen extends ScreenAdapter {
         });
         right.add(btnReset).colspan(2).growX().height(42f).padTop(12f);
 
-        grid.add(left).grow().padRight(14f);
-        grid.add(right).grow();
+        ScrollPane spLeft = new ScrollPane(left, skin);
+        spLeft.setFadeScrollBars(false);
+        ScrollPane spRight = new ScrollPane(right, skin);
+        spRight.setFadeScrollBars(false);
+        grid.add(spLeft).grow().padRight(14f);
+        grid.add(spRight).grow();
         root.add(grid).grow().row();
 
         lblStatus = UiHelper.label(skin, "Changes auto-save when you return.", "small", 0x94A3B8FF);

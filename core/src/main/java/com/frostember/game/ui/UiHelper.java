@@ -30,9 +30,9 @@ public class UiHelper implements Disposable {
     public UiHelper() {
         skin = new Skin();
 
-        fontSmall = createHiDpiFont("fonts/ui_small.fnt", "fonts/ui_small.png", 0.54f, 1.35f);
+        fontSmall = createHiDpiFont("fonts/ui_small.fnt", "fonts/ui_small.png", 0.56f, 1.35f);
         fontMed = createHiDpiFont("fonts/ui_med.fnt", "fonts/ui_med.png", 0.54f, 1.75f);
-        fontLarge = createHiDpiFont("fonts/ui_large.fnt", "fonts/ui_large.png", 0.50f, 2.60f);
+        fontLarge = createHiDpiFont("fonts/ui_large.fnt", "fonts/ui_large.png", 0.58f, 2.60f);
 
         skin.add("font-small", fontSmall, BitmapFont.class);
         skin.add("font-med", fontMed, BitmapFont.class);

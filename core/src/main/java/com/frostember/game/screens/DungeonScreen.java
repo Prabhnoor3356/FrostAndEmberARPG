@@ -52,6 +52,7 @@ public class DungeonScreen extends ScreenAdapter {
     private final Hero3DRig heroRig;
     private final Map<GameEntities.EnemyEntity, EnemyBoss3DRig> enemyRigs = new HashMap<>();
     private final Vector2 tmpProj = new Vector2();
+    private final Vector2 moveWorld = new Vector2();
     private final HeroController hero;
     private final CombatFxHelper fx;
     private final VirtualControlsHud hud;
@@ -74,6 +75,7 @@ public class DungeonScreen extends ScreenAdapter {
     private boolean stageEnded = false;
     private boolean paused = false;
     private float animTime = 0f;
+    private float portalWarmupTimer = 0f;
     private int gemsEarnedThisRun = 0;
     private int killsThisRun = 0;
 
@@ -133,9 +135,16 @@ public class DungeonScreen extends ScreenAdapter {
                 }
             }
             @Override public void onDashPressed() {
-                if (!paused && !stageEnded && hero.tryDash(hud.moveX, hud.moveY, game.save)) {
-                    game.audio.play(ProceduralAudio.Sfx.DASH);
-                    fx.spawnHdVfx(29, hero.x, hero.y, 110f, 0f, 0.25f, 0x38BDF8FF);
+                if (!paused && !stageEnded) {
+                    world3d.transformJoystickToWorld(hud.moveX, hud.moveY, moveWorld);
+                    float dx = moveWorld.len2() > 0.01f ? moveWorld.x : (float) Math.cos(hero.aimAngle);
+                    float dy = moveWorld.len2() > 0.01f ? moveWorld.y : (float) Math.sin(hero.aimAngle);
+                    if (hero.tryDash(dx, dy, game.save)) {
+                        hero.triggerAction(HeroController.ActionAnimKind.DASH_BLITZ, 0.24f);
+                        fx.spawnDashAfterimage(hero, 0.30f);
+                        game.audio.play(ProceduralAudio.Sfx.DASH);
+                        fx.spawnHdVfx(29, hero.x, hero.y, 110f, 0f, 0.25f, 0x38BDF8FF);
+                    }
                 }
             }
             @Override public void onInteractPressed() {
@@ -246,7 +255,7 @@ public class DungeonScreen extends ScreenAdapter {
             GearItem gear = GearGenerator.generateLoot(rng, Math.max(1, levelCfg.levelNumber), levelCfg.guaranteedMinDrop);
             floorLoot.add(GameEntities.FloorLootEntity.gear(-1, nearInteractable.x + 22f, nearInteractable.y - 16f, gear));
         } else if (nearInteractable.kind == GameEntities.ShrineEntity.Kind.EXIT_PORTAL) {
-            finishStage(true);
+            completeStoryLevelAndTeleport();
         }
     }
 
@@ -357,6 +366,10 @@ public class DungeonScreen extends ScreenAdapter {
         game.save.totalKills++;
         hero.addAwakening(en.kind == GameEntities.EnemyKind.BOSS ? 45f : 10f);
         fx.spawnHdVfx(en.kind == GameEntities.EnemyKind.BOSS ? 26 : 22, en.x, en.y, en.kind == GameEntities.EnemyKind.BOSS ? 190f : 96f, 0f, 0.36f, 0x38BDF8FF);
+        fx.spawnShards3D(en.x, en.y, 1.2f, en.kind == GameEntities.EnemyKind.BOSS ? 24 : 8, 220f, 0x4FE8FFFF, 0.6f);
+        if (en.kind == GameEntities.EnemyKind.BOSS) {
+            fx.spawnVfx3D(GameEntities.Vfx3DEffect.Kind.DOME_BURST, en.x, en.y, 0.1f, 0f, 0f, 1.0f, 4.4f, 0.65f, 240f, 0xFACC15FF, false);
+        }
 
         if (en.burnTimer > 0f && hero.stats.hasSet3(SetBonus.EMBERFORGED_VANGUARD)) {
             fx.spawnHdVfx(25, en.x, en.y, 170f, 0f, 0.36f, 0xFF7030FF);
@@ -391,11 +404,18 @@ public class DungeonScreen extends ScreenAdapter {
             activeBoss = null;
             game.save.defeatedBossMask |= (1 << (Math.max(1, currentBossId) - 1));
             if (mode == GameMode.STORY) {
+                float px = map.bossRoom.centerWorldX();
+                float py = map.bossRoom.centerWorldY();
+                if (Math.hypot(hero.x - px, hero.y - py) < 70f) {
+                    float altY = py + 115f;
+                    if (!map.isSolidWorld(px, altY)) py = altY;
+                }
+                portalWarmupTimer = 1.5f;
                 shrines.add(new GameEntities.ShrineEntity(
-                    GameEntities.ShrineEntity.Kind.EXIT_PORTAL,
-                    map.bossRoom.centerWorldX(), map.bossRoom.centerWorldY()
+                    GameEntities.ShrineEntity.Kind.EXIT_PORTAL, px, py
                 ));
-                fx.addFloatingText("PORTAL OPENED!", map.bossRoom.centerWorldX(), map.bossRoom.centerWorldY() + 40f, 0x4ADE80FF, 1.4f);
+                fx.spawnVfx3D(GameEntities.Vfx3DEffect.Kind.ICE_ERUPTION, px, py, 0.05f, 0f, 0f, 1.0f, 2.8f, 0.70f, 200f, 0x4FE8FFFF, false);
+                fx.addFloatingText("PORTAL TO LEVEL " + Math.min(12, levelCfg.levelNumber + 1) + " OPEN!", px, py + 44f, 0x4ADE80FF, 1.45f);
             }
         }
     }
@@ -446,6 +466,17 @@ public class DungeonScreen extends ScreenAdapter {
 
     private void tickGameplay(float dt) {
         hud.update(dt, hero, game.save);
+        if (hud.resetCamRequested) {
+            hud.resetCamRequested = false;
+            world3d.camYawDeg = 0f;
+            game.save.cameraPitchDeg = 28f;
+        }
+        world3d.camYawDeg += hud.camDeltaYawDeg;
+        hud.camDeltaYawDeg = 0f;
+        game.save.cameraPitchDeg = Math.max(14f, Math.min(68f, game.save.cameraPitchDeg + hud.camDeltaPitchDeg));
+        hud.camDeltaPitchDeg = 0f;
+        if (portalWarmupTimer > 0f) portalWarmupTimer -= dt;
+
         hero.updateTimers(dt);
         fx.updatePetCompanion(dt, hero, game.save, enemies, this::onHeroHitEnemy);
 
@@ -463,9 +494,10 @@ public class DungeonScreen extends ScreenAdapter {
             }
         }
 
+        world3d.transformJoystickToWorld(hud.moveX, hud.moveY, moveWorld);
         float spd = hero.dashTimer > 0f ? hero.getEffectiveMoveSpeed() * 2.85f : hero.getEffectiveMoveSpeed();
-        float vx = hero.dashTimer > 0f ? hero.dashDirX * spd : hud.moveX * spd;
-        float vy = hero.dashTimer > 0f ? hero.dashDirY * spd : hud.moveY * spd;
+        float vx = hero.dashTimer > 0f ? hero.dashDirX * spd : moveWorld.x * spd;
+        float vy = hero.dashTimer > 0f ? hero.dashDirY * spd : moveWorld.y * spd;
         float nx = hero.x + vx * dt;
         float ny = hero.y + vy * dt;
         if (!map.isSolidWorld(nx, hero.y)) hero.x = nx;
@@ -484,7 +516,7 @@ public class DungeonScreen extends ScreenAdapter {
         }
 
         if (hud.aimDragging) {
-            hero.aimAngle = hud.manualAimAngle;
+            hero.aimAngle = hud.manualAimAngle - (float) Math.toRadians(world3d.camYawDeg);
         } else if (game.save.autoAimAssist && !enemies.isEmpty()) {
             GameEntities.EnemyEntity nearest = null;
             float best = 380f;
@@ -495,11 +527,11 @@ public class DungeonScreen extends ScreenAdapter {
             }
             if (nearest != null) {
                 hero.aimAngle = (float) Math.atan2(nearest.y - hero.y, nearest.x - hero.x);
-            } else if (Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f) {
-                hero.aimAngle = (float) Math.atan2(hud.moveY, hud.moveX);
+            } else if (moveWorld.len2() > 0.01f) {
+                hero.aimAngle = (float) Math.atan2(moveWorld.y, moveWorld.x);
             }
-        } else if (Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f) {
-            hero.aimAngle = (float) Math.atan2(hud.moveY, hud.moveX);
+        } else if (moveWorld.len2() > 0.01f) {
+            hero.aimAngle = (float) Math.atan2(moveWorld.y, moveWorld.x);
         }
 
         if (hud.attackHeld && hero.basicAtkCooldown <= 0f) {
@@ -563,7 +595,7 @@ public class DungeonScreen extends ScreenAdapter {
 
         float sx = fx.screenShakeTimer > 0f ? (rng.nextFloat() - 0.5f) * fx.screenShakeStrength * 2f : 0f;
         float sy = fx.screenShakeTimer > 0f ? (rng.nextFloat() - 0.5f) * fx.screenShakeStrength * 2f : 0f;
-        world3d.updateCamera25D(hero.x, hero.y, game.save.cameraZoom, game.save.cameraPitchDeg, sx, sy);
+        world3d.updateOrbitCamera(hero.x, hero.y, game.save.cameraZoom, game.save.cameraPitchDeg, world3d.camYawDeg, sx, sy, map::isSolidWorld);
     }
 
     private boolean hasAliveEnemies() {
@@ -753,6 +785,12 @@ public class DungeonScreen extends ScreenAdapter {
             if (t.elapsed >= t.duration) {
                 game.audio.play(t.element == ElementType.ICE_MAGIC ? ProceduralAudio.Sfx.SHATTER : ProceduralAudio.Sfx.FIRE_SLASH);
                 fx.spawnHdVfx(t.element == ElementType.ICE_MAGIC ? 16 : 25, t.x, t.y, t.radius * 2.1f, 0f, 0.36f, t.element.colorRgba);
+                fx.spawnVfx3D(
+                    t.element == ElementType.ICE_MAGIC ? GameEntities.Vfx3DEffect.Kind.ICE_ERUPTION : GameEntities.Vfx3DEffect.Kind.FIRE_PILLAR,
+                    t.x, t.y, 0.05f, 0f, 0f, 0.7f, Math.max(1.6f, t.radius * Hero3DRig.WORLD_SCALE * 0.85f),
+                    0.46f, 240f, t.element.colorRgba, false
+                );
+                fx.spawnShards3D(t.x, t.y, 0.8f, 10, 210f, t.element.colorRgba, 0.55f);
                 fx.addShake(6f, 0.22f);
                 if (!t.fromPlayer && Math.hypot(hero.x - t.x, hero.y - t.y) <= t.radius) {
                     damageHeroFromEnemy(activeBoss, t.damage, t.element);
@@ -792,18 +830,51 @@ public class DungeonScreen extends ScreenAdapter {
         String prompt = null;
         for (GameEntities.ShrineEntity sh : shrines) {
             if (sh.used) continue;
-            if (Math.hypot(hero.x - sh.x, hero.y - sh.y) < 62f) {
+            double d = Math.hypot(hero.x - sh.x, hero.y - sh.y);
+            if (sh.kind == GameEntities.ShrineEntity.Kind.EXIT_PORTAL && portalWarmupTimer <= 0f && d < 52f) {
+                sh.used = true;
+                completeStoryLevelAndTeleport();
+                return;
+            }
+            if (d < 62f) {
                 nearInteractable = sh;
                 switch (sh.kind) {
                     case HEAL_FOUNTAIN: prompt = "DRINK HEAL FOUNTAIN"; break;
                     case FROST_SHRINE: prompt = "ACTIVATE FROST SHRINE"; break;
                     case TREASURE_CHEST: prompt = "OPEN CHEST"; break;
-                    case EXIT_PORTAL: prompt = "COMPLETE LEVEL " + levelCfg.levelNumber; break;
+                    case EXIT_PORTAL:
+                        prompt = levelCfg.levelNumber < 12
+                            ? ("WARP TO LEVEL " + (levelCfg.levelNumber + 1))
+                            : ("FINISH STORY");
+                        break;
                 }
                 break;
             }
         }
         hud.setInteractPrompt(prompt);
+    }
+
+    private void completeStoryLevelAndTeleport() {
+        if (stageEnded) return;
+        if (mode == GameMode.STORY && levelCfg.levelNumber < 12) {
+            stageEnded = true;
+            int stars = hero.hp >= hero.maxHp * 0.6f ? 3 : 2;
+            game.save.levelStars[levelCfg.levelNumber] = Math.max(game.save.levelStars[levelCfg.levelNumber], stars);
+            int nextLvl = levelCfg.levelNumber + 1;
+            if (levelCfg.levelNumber >= game.save.highestStoryLevelUnlocked) {
+                game.save.highestStoryLevelUnlocked = nextLvl;
+            }
+            game.audio.play(ProceduralAudio.Sfx.LEVEL_UP);
+            game.saveProgress();
+            StoryCampaignData.LevelConfig nextCfg = StoryCampaignData.getLevel(nextLvl);
+            List<String> tex = new ArrayList<>();
+            List<String> mdl = new ArrayList<>();
+            LoadingScreen.collectSceneAssets(nextCfg.biome.ordinal(), game.save.selectedRace.ordinal(), nextLvl, false, tex, mdl);
+            game.setScreen(new LoadingScreen(game, "PORTAL TO LEVEL " + nextLvl, tex, mdl, () -> new DungeonScreen(game, nextLvl)));
+            dispose();
+        } else {
+            finishStage(true);
+        }
     }
 
     private EnemyBoss3DRig getOrCreateEnemyRig(GameEntities.EnemyEntity en) {
@@ -830,16 +901,16 @@ public class DungeonScreen extends ScreenAdapter {
             wpnItem != null ? wpnItem.rarity : null,
             game.save.equipped.get(GearSlot.SHIELD)
         );
-        boolean moving = Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f;
-        heroRig.updatePose(
+        boolean moving = moveWorld.len2() > 0.01f;
+        heroRig.updatePoseWithAction(
             hero.x, hero.y, hero.aimAngle, 1.0f,
-            moving, hero.attackAnimTimer, hero.comboStep,
-            hero.blocking, hero.dashTimer > 0f, hero.stats.canFly,
+            moving, hero.activeAction, hero.attackAnimTimer, hero.activeActionDuration,
+            hero.comboStep, hero.blocking, hero.dashTimer > 0f, hero.stats.canFly,
             hero.hitFlashTimer, animTime
         );
 
         world3d.configureFrameLights(
-            game.save.realTimeShadows, game.save.dynamicLights,
+            game.save.realTimeShadows, game.save.dynamicLights, game.save.nightVision,
             hero.x, hero.y, wArch.defaultElement, animTime
         );
 
@@ -860,24 +931,10 @@ public class DungeonScreen extends ScreenAdapter {
         Gdx.gl.glClearColor(clr.r, clr.g, clr.b, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
-        // 2. 1440p Biome Atmosphere Backdrop
-        hud.stage.getViewport().apply();
-        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
-        SpriteBatch batch = game.batch;
-        batch.setProjectionMatrix(hud.stage.getCamera().combined);
-        batch.begin();
-        Texture bg = game.assets3d.getBackdrop(2 + levelCfg.biome.ordinal());
-        if (bg != null) {
-            batch.setColor(0.68f, 0.76f, 0.90f, 1f);
-            batch.draw(bg, 0f, 0f, hud.stage.getViewport().getWorldWidth(), hud.stage.getViewport().getWorldHeight());
-            batch.setColor(Color.WHITE);
-        }
-        batch.end();
-
-        // 3. Full 3D Scene Pass (Dungeon Chunks + Shrines + Loot + Enemies + Boss + Hero + Pet + 3D VFX)
-        Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+        // 2. Full 3D Scene Pass (360 SkyDome + Dungeon Chunks + Shrines + Loot + Enemies + Boss + Hero + Pet + Volumetric 3D Spells)
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
         world3d.modelBatch.begin(world3d.cam);
+        world3d.renderSkyDome();
         world3d.renderVisibleChunks(world3d.modelBatch, hero.x, hero.y, false);
         for (GameEntities.ShrineEntity sh : shrines) {
             world3d.renderShrine(sh, animTime);
@@ -892,9 +949,12 @@ public class DungeonScreen extends ScreenAdapter {
         }
         heroRig.render(world3d.modelBatch, world3d.env);
         world3d.renderPet3D(game.save.equippedPet, hero.petX, hero.petY, (float) Math.toDegrees(hero.aimAngle), animTime);
-        world3d.render3DVfx(fx.telegraphs, fx.projectiles, animTime);
+        world3d.render3DVfxAndSpells(fx.telegraphs, fx.projectiles, fx.vfx3d, fx.shards3d, animTime);
         world3d.modelBatch.end();
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+
+        SpriteBatch batch = game.batch;
+        hud.stage.getViewport().apply();
 
         // 4. 1440p Projected Overhead Enemy/Boss HP Bars, Additive Spell Bursts & Floating Damage Numbers
         batch.setProjectionMatrix(hud.stage.getCamera().combined);
@@ -976,7 +1036,10 @@ public class DungeonScreen extends ScreenAdapter {
         retreat.addListener(new ClickListener() {
             @Override public void clicked(InputEvent e, float x, float y) {
                 game.saveProgress();
-                game.setScreen(new TownHubScreen(game));
+                List<String> tex = new ArrayList<>();
+                List<String> mdl = new ArrayList<>();
+                LoadingScreen.collectSceneAssets(4, game.save.selectedRace.ordinal(), 0, false, tex, mdl);
+                game.setScreen(new LoadingScreen(game, "RETURNING TO TOWN HUB", tex, mdl, () -> new TownHubScreen(game)));
                 dispose();
             }
         });
@@ -1016,7 +1079,10 @@ public class DungeonScreen extends ScreenAdapter {
         TextButton hub = UiHelper.coloredBtn(skin, "TOWN HUB", 0x38BDF8FF);
         hub.addListener(new ClickListener() {
             @Override public void clicked(InputEvent e, float x, float y) {
-                game.setScreen(new TownHubScreen(game));
+                List<String> tex = new ArrayList<>();
+                List<String> mdl = new ArrayList<>();
+                LoadingScreen.collectSceneAssets(4, game.save.selectedRace.ordinal(), 0, false, tex, mdl);
+                game.setScreen(new LoadingScreen(game, "RETURNING TO TOWN HUB", tex, mdl, () -> new TownHubScreen(game)));
                 dispose();
             }
         });
@@ -1026,7 +1092,12 @@ public class DungeonScreen extends ScreenAdapter {
             TextButton next = UiHelper.coloredBtn(skin, "NEXT LEVEL " + (levelCfg.levelNumber + 1), 0x4ADE80FF);
             next.addListener(new ClickListener() {
                 @Override public void clicked(InputEvent e, float x, float y) {
-                    game.setScreen(new DungeonScreen(game, levelCfg.levelNumber + 1));
+                    int nextLvl = levelCfg.levelNumber + 1;
+                    StoryCampaignData.LevelConfig nc = StoryCampaignData.getLevel(nextLvl);
+                    List<String> tex = new ArrayList<>();
+                    List<String> mdl = new ArrayList<>();
+                    LoadingScreen.collectSceneAssets(nc.biome.ordinal(), game.save.selectedRace.ordinal(), nextLvl, false, tex, mdl);
+                    game.setScreen(new LoadingScreen(game, "ENTERING LEVEL " + nextLvl, tex, mdl, () -> new DungeonScreen(game, nextLvl)));
                     dispose();
                 }
             });
@@ -1035,7 +1106,10 @@ public class DungeonScreen extends ScreenAdapter {
             TextButton retry = UiHelper.coloredBtn(skin, "RETRY", 0xF59E0BFF);
             retry.addListener(new ClickListener() {
                 @Override public void clicked(InputEvent e, float x, float y) {
-                    game.setScreen(new DungeonScreen(game, levelCfg.levelNumber, mode));
+                    List<String> tex = new ArrayList<>();
+                    List<String> mdl = new ArrayList<>();
+                    LoadingScreen.collectSceneAssets(levelCfg.biome.ordinal(), game.save.selectedRace.ordinal(), levelCfg.levelNumber, false, tex, mdl);
+                    game.setScreen(new LoadingScreen(game, "RELOADING STAGE", tex, mdl, () -> new DungeonScreen(game, levelCfg.levelNumber, mode)));
                     dispose();
                 }
             });

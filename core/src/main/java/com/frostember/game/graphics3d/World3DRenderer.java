@@ -3,13 +3,12 @@ package com.frostember.game.graphics3d;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelCache;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.RenderableProvider;
+import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalShadowLight;
@@ -32,18 +31,21 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Core 2.5D / 3D rendering pipeline for Frost & Ember v2.0:
- * - PerspectiveCamera with configurable isometric-action pitch & zoom
- * - Real-time DirectionalShadowLight shadow mapping + dual directional lights
- * - 6 pooled dynamic PointLights (hero aura, spells, torches, shrines, drops)
- * - Chunked ModelCache 3D map geometry (floors, walls, pillars, ice, spikes)
- * - 3D interactive props, loot beams, telegraphed AoEs, and 1440p screen projection
+ * Full 3D & Free-Look Third-Person World Renderer:
+ * - Moveable 360-degree orbit camera (yaw + pitch + wall-spring avoidance + camera-relative movement)
+ * - Full-3D luminous SkyDome surrounding the entire arena/dungeon
+ * - Bright Night-Vision lighting + dynamic PointLights + optional 1024x1024 PCF real-time shadows
+ * - Chunked ModelCache geometry, 3D Props/Loot, and 6 Volumetric Additive 3D Spell Meshes
  */
 public class World3DRenderer implements Disposable {
     public static final int CHUNK_TILES = 16;
 
     public interface TileClassifier {
         int classify(int tx, int ty); // 0=void, 1=floor, 2=wall, 3=pillar, 4=ice, 5=spike
+    }
+
+    public interface SolidChecker {
+        boolean isWallAtWorld(float wx, float wy);
     }
 
     public final Assets3DRegistry assets;
@@ -55,9 +57,12 @@ public class World3DRenderer implements Disposable {
     public final DirectionalLight keyLight;
     public final DirectionalLight rimLight;
     public final PointLight[] dynamicLights = new PointLight[6];
-    private int nextDynamicLight = 1; // index 0 reserved for hero aura
+    private int nextDynamicLight = 1;
 
-    // Reusable prop & VFX instances
+    // Live camera orbit state
+    public float camYawDeg = 0f;
+
+    private ModelInstance skyDome;
     private final ModelInstance propPortal;
     private final ModelInstance propChest;
     private final ModelInstance propShrine;
@@ -67,7 +72,12 @@ public class World3DRenderer implements Disposable {
     private final ModelInstance propGem;
     private final ModelInstance propPedestal;
     private final ModelInstance propIceLance;
-    private final ModelInstance propAoeRing;
+    private final ModelInstance ringIce;
+    private final ModelInstance ringFire;
+    private final ModelInstance ringGold;
+    private final ModelInstance ringViolet;
+    private final ModelInstance ringEmerald;
+    private final Map<Integer, ModelInstance> vfx3dPool = new HashMap<>();
 
     private final Map<String, ModelInstance> lootModelCache = new HashMap<>();
     private final List<Vector2> lightSourcesStatic = new ArrayList<>();
@@ -77,17 +87,17 @@ public class World3DRenderer implements Disposable {
 
     private final Vector3 tmpV3 = new Vector3();
     private final Vector2 tmpV2 = new Vector2();
-    private final Color tmpFog = new Color(0.04f, 0.08f, 0.14f, 1f);
+    private final Color tmpFog = new Color(0.14f, 0.22f, 0.34f, 1f);
     private boolean shadowsActive = true;
 
     @SuppressWarnings("deprecation")
     public World3DRenderer(Assets3DRegistry assets) {
         this.assets = assets;
-        this.cam = new PerspectiveCamera(44f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
-        this.cam.near = 1.5f;
-        this.cam.far = 185f;
-        this.cam.position.set(0f, 22f, 18f);
-        this.cam.lookAt(0f, 0f, 0f);
+        this.cam = new PerspectiveCamera(52f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        this.cam.near = 0.8f;
+        this.cam.far = 260f;
+        this.cam.position.set(0f, 8f, 14f);
+        this.cam.lookAt(0f, 2f, 0f);
         this.cam.update();
 
         DefaultShader.Config cfg = new DefaultShader.Config();
@@ -97,8 +107,8 @@ public class World3DRenderer implements Disposable {
         this.modelBatch = new ModelBatch(new DefaultShaderProvider(cfg));
 
         try {
-            this.shadowLight = new DirectionalShadowLight(1536, 1536, 52f, 52f, 2f, 92f);
-            this.shadowLight.set(0.95f, 0.96f, 1.0f, -0.45f, -0.82f, -0.35f);
+            this.shadowLight = new DirectionalShadowLight(1024, 1024, 48f, 48f, 2f, 90f);
+            this.shadowLight.set(1.12f, 1.12f, 1.15f, -0.45f, -0.82f, -0.35f);
             this.shadowBatch = new ModelBatch(new DepthShaderProvider());
         } catch (Throwable ignored) {
             this.shadowLight = null;
@@ -107,11 +117,10 @@ public class World3DRenderer implements Disposable {
         }
 
         this.env = new Environment();
-        this.env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.44f, 0.50f, 0.64f, 1f));
-        this.env.set(new ColorAttribute(ColorAttribute.Fog, tmpFog));
+        this.env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.86f, 0.90f, 0.96f, 1f));
 
-        this.keyLight = new DirectionalLight().set(0.92f, 0.94f, 1.0f, -0.45f, -0.82f, -0.35f);
-        this.rimLight = new DirectionalLight().set(0.28f, 0.52f, 0.85f, 0.55f, -0.32f, 0.72f);
+        this.keyLight = new DirectionalLight().set(1.16f, 1.16f, 1.18f, -0.45f, -0.82f, -0.35f);
+        this.rimLight = new DirectionalLight().set(0.58f, 0.76f, 0.98f, 0.55f, -0.32f, 0.72f);
         if (this.shadowLight != null) {
             this.env.add(this.shadowLight);
             this.env.shadowMap = this.shadowLight;
@@ -121,10 +130,11 @@ public class World3DRenderer implements Disposable {
         this.env.add(this.rimLight);
 
         for (int i = 0; i < dynamicLights.length; i++) {
-            dynamicLights[i] = new PointLight().set(0.35f, 0.85f, 1f, 0f, 4f, 0f, 0f);
+            dynamicLights[i] = new PointLight().set(0.55f, 0.90f, 1f, 0f, 4f, 0f, 0f);
             this.env.add(dynamicLights[i]);
         }
 
+        this.skyDome = assets.instantiateSkyDome(0);
         this.propPortal = assets.instantiate("models/env/portal.f3d");
         this.propChest = assets.instantiateProp("chest");
         this.propShrine = assets.instantiateProp("shrine");
@@ -134,37 +144,63 @@ public class World3DRenderer implements Disposable {
         this.propGem = assets.instantiateProp("blue_gem");
         this.propPedestal = assets.instantiateProp("pedestal");
         this.propIceLance = assets.instantiateProp("ice_lance");
-        this.propAoeRing = assets.instantiateProp("aoe_ring");
+        this.ringIce = buildColoredRing(assets, 0.28f, 0.92f, 1.0f);
+        this.ringFire = buildColoredRing(assets, 1.0f, 0.34f, 0.20f);
+        this.ringGold = buildColoredRing(assets, 1.0f, 0.84f, 0.28f);
+        this.ringViolet = buildColoredRing(assets, 0.84f, 0.45f, 1.0f);
+        this.ringEmerald = buildColoredRing(assets, 0.32f, 0.96f, 0.56f);
+    }
+
+    private static ModelInstance buildColoredRing(Assets3DRegistry assets, float r, float g, float b) {
+        ModelInstance inst = assets.instantiateProp("aoe_ring");
+        if (inst.materials.size > 0) {
+            Material m = inst.materials.get(0);
+            m.set(ColorAttribute.createDiffuse(r, g, b, 1f));
+            m.set(ColorAttribute.createEmissive(r, g, b, 1f));
+        }
+        return inst;
+    }
+
+    private ModelInstance pickRingForRgba(int rgba) {
+        int r = (rgba >>> 24) & 0xFF;
+        int g = (rgba >>> 16) & 0xFF;
+        int b = (rgba >>> 8) & 0xFF;
+        if (r > 210 && g > 180 && b < 130) return ringGold;
+        if (r > 200 && b < 130) return ringFire;
+        if (g > 200 && r < 150) return ringEmerald;
+        if (b > 200 && g > 170) return ringIce;
+        return ringViolet;
     }
 
     public void setBiomeAtmosphere(int biomeIdx) {
-        switch (Math.max(0, Math.min(5, biomeIdx))) {
-            case 0: // Frost Caverns
-                tmpFog.set(0.04f, 0.10f, 0.18f, 1f);
-                rimLight.color.set(0.32f, 0.72f, 1.0f, 1f);
+        int bi = Math.max(0, Math.min(5, biomeIdx));
+        this.skyDome = assets.instantiateSkyDome(bi);
+        switch (bi) {
+            case 0:
+                tmpFog.set(0.14f, 0.24f, 0.36f, 1f);
+                rimLight.color.set(0.55f, 0.85f, 1.0f, 1f);
                 break;
-            case 1: // Glacial Vault
-                tmpFog.set(0.06f, 0.06f, 0.20f, 1f);
-                rimLight.color.set(0.55f, 0.52f, 1.0f, 1f);
+            case 1:
+                tmpFog.set(0.16f, 0.16f, 0.38f, 1f);
+                rimLight.color.set(0.68f, 0.65f, 1.0f, 1f);
                 break;
-            case 2: // Crimson Crypt
-                tmpFog.set(0.14f, 0.04f, 0.10f, 1f);
-                rimLight.color.set(0.95f, 0.28f, 0.45f, 1f);
+            case 2:
+                tmpFog.set(0.28f, 0.12f, 0.20f, 1f);
+                rimLight.color.set(1.0f, 0.45f, 0.62f, 1f);
                 break;
-            case 3: // Ember Citadel
-                tmpFog.set(0.16f, 0.06f, 0.04f, 1f);
-                rimLight.color.set(1.0f, 0.48f, 0.18f, 1f);
+            case 3:
+                tmpFog.set(0.32f, 0.16f, 0.12f, 1f);
+                rimLight.color.set(1.0f, 0.62f, 0.32f, 1f);
                 break;
-            case 4: // Town Hub Sanctuary
-                tmpFog.set(0.05f, 0.10f, 0.17f, 1f);
-                rimLight.color.set(0.45f, 0.78f, 1.0f, 1f);
+            case 4:
+                tmpFog.set(0.14f, 0.22f, 0.34f, 1f);
+                rimLight.color.set(0.60f, 0.85f, 1.0f, 1f);
                 break;
-            default: // PvP Colosseum
-                tmpFog.set(0.08f, 0.08f, 0.14f, 1f);
-                rimLight.color.set(0.95f, 0.62f, 0.25f, 1f);
+            default:
+                tmpFog.set(0.16f, 0.18f, 0.28f, 1f);
+                rimLight.color.set(1.0f, 0.72f, 0.38f, 1f);
                 break;
         }
-        env.set(new ColorAttribute(ColorAttribute.Fog, tmpFog));
     }
 
     public Color getClearColor() {
@@ -185,7 +221,7 @@ public class World3DRenderer implements Disposable {
         ModelInstance ice = assets.instantiateEnvTile("ice_patch", biomeIdx, "ice");
         ModelInstance spk = assets.instantiate("models/env/spike.f3d");
 
-        float step = 4.0f; // 48 world px = 4.0 3D units
+        float step = 4.0f;
         for (int cy = 0; cy < chunkRows; cy++) {
             for (int cx = 0; cx < chunkCols; cx++) {
                 boolean hasAny = false;
@@ -234,31 +270,89 @@ public class World3DRenderer implements Disposable {
         }
     }
 
-    public void updateCamera25D(
-        float focusWx, float focusWy, float zoom, float pitchDeg,
-        float shakeX, float shakeY
+    /**
+     * Converts screen-space joystick (joyX, joyY) into world-space direction
+     * relative to current camYawDeg so character movement always matches camera look direction!
+     */
+    public void transformJoystickToWorld(float joyX, float joyY, Vector2 outWorldDir) {
+        float yawRad = (float) Math.toRadians(camYawDeg);
+        float fwdX = (float) Math.sin(yawRad);
+        float fwdZ = -(float) Math.cos(yawRad);
+        float rightX = -fwdZ;
+        float rightZ = fwdX;
+
+        float dx3 = joyX * rightX + joyY * fwdX;
+        float dz3 = joyX * rightZ + joyY * fwdZ;
+        outWorldDir.set(dx3, -dz3);
+    }
+
+    public float getCameraForwardWorldAngle() {
+        float yawRad = (float) Math.toRadians(camYawDeg);
+        float fwdX = (float) Math.sin(yawRad);
+        float fwdZ = -(float) Math.cos(yawRad);
+        return (float) Math.atan2(-fwdZ, fwdX);
+    }
+
+    public void updateOrbitCamera(
+        float focusWx, float focusWy, float zoom, float pitchDeg, float yawDeg,
+        float shakeX, float shakeY, SolidChecker wallCheck
     ) {
+        this.camYawDeg = yawDeg;
         float x3 = (focusWx + shakeX) * Hero3DRig.WORLD_SCALE;
         float z3 = -(focusWy + shakeY) * Hero3DRig.WORLD_SCALE;
-        float dist = 34.0f / Math.max(0.65f, Math.min(1.5f, zoom));
-        float rad = (float) Math.toRadians(Math.max(30f, Math.min(72f, pitchDeg)));
-        float camH = dist * (float) Math.sin(rad);
-        float camBack = dist * (float) Math.cos(rad);
+        float targetY3 = 2.0f;
 
-        cam.position.set(x3, camH, z3 + camBack);
-        cam.lookAt(x3, 1.1f, z3);
+        float clampedPitch = Math.max(12f, Math.min(68f, pitchDeg));
+        float pitchRad = (float) Math.toRadians(clampedPitch);
+        float yawRad = (float) Math.toRadians(yawDeg);
+
+        float fwdX = (float) Math.sin(yawRad);
+        float fwdZ = -(float) Math.cos(yawRad);
+
+        // Distance smoothly blends from close 3rd-person orbit (~14 units) to elevated view (~26 units)
+        float baseDist = (clampedPitch < 40f)
+            ? 14.5f + (clampedPitch - 14f) * 0.22f
+            : 20.5f + (clampedPitch - 40f) * 0.35f;
+        float maxDist = baseDist / Math.max(0.65f, Math.min(1.5f, zoom));
+
+        // Spring-arm wall obstruction check so walls never cover hero in 3rd-person view
+        float actualDist = maxDist;
+        if (wallCheck != null) {
+            float cosP = (float) Math.cos(pitchRad);
+            float sinP = (float) Math.sin(pitchRad);
+            for (float d = 3.5f; d <= maxDist; d += 1.2f) {
+                float sx3 = x3 - fwdX * (d * cosP);
+                float sy3 = targetY3 + d * sinP;
+                float sz3 = z3 - fwdZ * (d * cosP);
+                if (sy3 < 5.0f && wallCheck.isWallAtWorld(sx3 / Hero3DRig.WORLD_SCALE, -sz3 / Hero3DRig.WORLD_SCALE)) {
+                    actualDist = Math.max(3.8f, d - 1.0f);
+                    break;
+                }
+            }
+        }
+
+        float horizDist = actualDist * (float) Math.cos(pitchRad);
+        float camH = targetY3 + actualDist * (float) Math.sin(pitchRad);
+        cam.position.set(x3 - fwdX * horizDist, camH, z3 - fwdZ * horizDist);
+        cam.lookAt(x3, targetY3, z3);
         cam.up.set(0f, 1f, 0f);
         cam.update();
     }
 
     public void configureFrameLights(
-        boolean shadowsEnabled, boolean dynLights,
-        float heroWx, float heroWy, ElementType heroEl,
-        float animTime
+        boolean shadowsEnabled, boolean dynLights, boolean nightVision,
+        float heroWx, float heroWy, ElementType heroEl, float animTime
     ) {
         this.shadowsActive = shadowsEnabled && shadowLight != null && shadowBatch != null;
+        if (nightVision) {
+            env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.88f, 0.92f, 0.98f, 1f));
+            env.remove(ColorAttribute.Fog);
+        } else {
+            env.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.62f, 0.66f, 0.76f, 1f));
+            env.set(new ColorAttribute(ColorAttribute.Fog, tmpFog));
+        }
+
         if (this.shadowsActive) {
-            if (!env.has(ColorAttribute.Fog)) env.set(new ColorAttribute(ColorAttribute.Fog, tmpFog));
             env.shadowMap = shadowLight;
             float hx = heroWx * Hero3DRig.WORLD_SCALE;
             float hz = -heroWy * Hero3DRig.WORLD_SCALE;
@@ -267,14 +361,16 @@ public class World3DRenderer implements Disposable {
             env.shadowMap = null;
         }
 
-        // Light 0: Hero dynamic glowing aura
         float hx = heroWx * Hero3DRig.WORLD_SCALE;
         float hz = -heroWy * Hero3DRig.WORLD_SCALE;
-        if (dynLights) {
+        if (nightVision) {
+            // Wide bright Hero Night-Vision Lantern aura so every corridor & room edge sparkles clearly
+            dynamicLights[0].set(0.95f, 0.97f, 1.0f, hx, 4.2f, hz, 74f);
+        } else if (dynLights) {
             if (heroEl == ElementType.FIRE_MELEE) {
-                dynamicLights[0].set(1.0f, 0.52f, 0.18f, hx, 3.2f, hz, 34f);
+                dynamicLights[0].set(1.0f, 0.58f, 0.24f, hx, 3.4f, hz, 44f);
             } else {
-                dynamicLights[0].set(0.32f, 0.88f, 1.0f, hx, 3.2f, hz, 34f);
+                dynamicLights[0].set(0.42f, 0.90f, 1.0f, hx, 3.4f, hz, 44f);
             }
         } else {
             dynamicLights[0].intensity = 0f;
@@ -286,12 +382,11 @@ public class World3DRenderer implements Disposable {
         nextDynamicLight = 1;
 
         if (dynLights) {
-            // Add closest static pillar torches automatically
-            float pulse = 0.85f + 0.15f * (float) Math.sin(animTime * 7f);
+            float pulse = 0.88f + 0.12f * (float) Math.sin(animTime * 7f);
             for (int i = 0; i < lightSourcesStatic.size() && nextDynamicLight < 4; i++) {
                 Vector2 p = lightSourcesStatic.get(i);
-                if (Math.hypot(p.x - heroWx, p.y - heroWy) < 420f) {
-                    pushPointLight(p.x, p.y, 4.2f, 1.0f, 0.65f, 0.25f, 24f * pulse);
+                if (Math.hypot(p.x - heroWx, p.y - heroWy) < 440f) {
+                    pushPointLight(p.x, p.y, 4.2f, 1.0f, 0.72f, 0.34f, 30f * pulse);
                 }
             }
         }
@@ -312,6 +407,12 @@ public class World3DRenderer implements Disposable {
     public void endShadowPass() {
         shadowBatch.end();
         shadowLight.end();
+    }
+
+    public void renderSkyDome() {
+        if (skyDome == null) return;
+        skyDome.transform.idt().translate(cam.position.x, -10f, cam.position.z);
+        modelBatch.render(skyDome);
     }
 
     public void renderVisibleChunks(ModelBatch batch, float centerWx, float centerWy, boolean depthOnly) {
@@ -338,18 +439,18 @@ public class World3DRenderer implements Disposable {
             if (ring != null) ring.rotation.setFromAxis(Vector3.X, animTime * 78f);
             propPortal.calculateTransforms();
             modelBatch.render(propPortal, env);
-            pushPointLight(wx, wy, 3.0f, 0.25f, 0.88f, 1.0f, 38f);
+            pushPointLight(wx, wy, 3.0f, 0.35f, 0.92f, 1.0f, 44f);
         } else if ("FORGE".equals(kind)) {
             propForge.transform.idt().translate(x3, 0f, z3).rotate(Vector3.Y, -30f);
             modelBatch.render(propForge, env);
-            pushPointLight(wx, wy, 2.4f, 1.0f, 0.48f, 0.15f, 34f);
+            pushPointLight(wx, wy, 2.4f, 1.0f, 0.55f, 0.22f, 40f);
         } else if ("ALTAR".equals(kind)) {
             propShrine.transform.idt().translate(x3, 0f, z3);
             Node cr = propShrine.getNode("crystal");
             if (cr != null) cr.rotation.setFromAxis(Vector3.Y, animTime * 65f);
             propShrine.calculateTransforms();
             modelBatch.render(propShrine, env);
-            pushPointLight(wx, wy, 2.8f, 0.72f, 0.42f, 1.0f, 30f);
+            pushPointLight(wx, wy, 2.8f, 0.78f, 0.52f, 1.0f, 36f);
         } else {
             propChest.transform.idt().translate(x3, 0f, z3).rotate(Vector3.Y, 20f);
             Node lid = propChest.getNode("lid");
@@ -365,10 +466,13 @@ public class World3DRenderer implements Disposable {
         if (sh.kind == GameEntities.ShrineEntity.Kind.EXIT_PORTAL) {
             propPortal.transform.idt().translate(x3, 0f, z3);
             Node ring = propPortal.getNode("portal_ring");
-            if (ring != null) ring.rotation.setFromAxis(Vector3.X, animTime * 85f);
+            if (ring != null) ring.rotation.setFromAxis(Vector3.X, animTime * 110f);
             propPortal.calculateTransforms();
             modelBatch.render(propPortal, env);
-            pushPointLight(sh.x, sh.y, 3.2f, 0.28f, 0.90f, 1.0f, 40f);
+            // Glowing vortex core inside portal archway
+            ringIce.transform.idt().translate(x3, 2.6f, z3).rotate(Vector3.Z, 90f).rotate(Vector3.Y, animTime * 90f).scale(1.45f, 1.45f, 1.45f);
+            modelBatch.render(ringIce, env);
+            pushPointLight(sh.x, sh.y, 3.2f, 0.32f, 0.94f, 1.0f, 52f);
         } else if (sh.kind == GameEntities.ShrineEntity.Kind.TREASURE_CHEST) {
             propChest.transform.idt().translate(x3, 0f, z3).rotate(Vector3.Y, -90f);
             Node lid = propChest.getNode("lid");
@@ -378,14 +482,14 @@ public class World3DRenderer implements Disposable {
         } else if (sh.kind == GameEntities.ShrineEntity.Kind.HEAL_FOUNTAIN) {
             propFountain.transform.idt().translate(x3, 0f, z3);
             modelBatch.render(propFountain, env);
-            if (!sh.used) pushPointLight(sh.x, sh.y, 2.5f, 0.25f, 0.95f, 0.65f, 26f);
+            if (!sh.used) pushPointLight(sh.x, sh.y, 2.5f, 0.30f, 0.98f, 0.70f, 34f);
         } else {
             propShrine.transform.idt().translate(x3, 0f, z3);
             Node cr = propShrine.getNode("crystal");
             if (cr != null) cr.rotation.setFromAxis(Vector3.Y, animTime * 75f);
             propShrine.calculateTransforms();
             modelBatch.render(propShrine, env);
-            if (!sh.used) pushPointLight(sh.x, sh.y, 2.6f, 0.32f, 0.85f, 1.0f, 28f);
+            if (!sh.used) pushPointLight(sh.x, sh.y, 2.6f, 0.38f, 0.88f, 1.0f, 36f);
         }
     }
 
@@ -395,13 +499,12 @@ public class World3DRenderer implements Disposable {
         float bob = 0.55f + (float) Math.sin(bobTime * 4.5f) * 0.22f;
 
         if (blueGems > 0) {
-            propGem.transform.idt().translate(x3, bob, z3).rotate(Vector3.Y, animTime * 110f).scale(0.85f, 0.85f, 0.85f);
+            propGem.transform.idt().translate(x3, bob, z3).rotate(Vector3.Y, animTime * 110f).scale(0.9f, 0.9f, 0.9f);
             modelBatch.render(propGem, env);
         } else if (item != null) {
-            Color rc = new Color(item.rarity.colorRgba);
-            propAoeRing.transform.idt().translate(x3, 0.04f, z3).scale(1.1f, 1f, 1.1f);
-            setRingColor(rc.r, rc.g, rc.b);
-            modelBatch.render(propAoeRing, env);
+            ModelInstance ring = pickRingForRgba(item.rarity.colorRgba);
+            ring.transform.idt().translate(x3, 0.05f, z3).scale(1.15f, 1f, 1.15f);
+            modelBatch.render(ring, env);
 
             String key = item.slot.name() + "_" + item.archetype.name() + "_" + item.visualVariant + "_" + item.rarity.name();
             ModelInstance inst = lootModelCache.get(key);
@@ -410,7 +513,7 @@ public class World3DRenderer implements Disposable {
                 inst = assets.instantiateGearDrop(item);
                 lootModelCache.put(key, inst);
             }
-            inst.transform.idt().translate(x3, bob + 0.35f, z3).rotate(Vector3.Y, animTime * 95f).rotate(Vector3.Z, -18f).scale(0.85f, 0.85f, 0.85f);
+            inst.transform.idt().translate(x3, bob + 0.35f, z3).rotate(Vector3.Y, animTime * 95f).rotate(Vector3.Z, -18f).scale(0.88f, 0.88f, 0.88f);
             modelBatch.render(inst, env);
         }
     }
@@ -423,7 +526,7 @@ public class World3DRenderer implements Disposable {
             inst = assets.instantiatePet(pet);
             lootModelCache.put(key, inst);
         }
-        float hover = 0.95f + (float) Math.sin(animTime * 5f) * 0.24f;
+        float hover = 1.05f + (float) Math.sin(animTime * 5f) * 0.24f;
         inst.transform.idt()
             .translate(wx * Hero3DRig.WORLD_SCALE, hover, -wy * Hero3DRig.WORLD_SCALE)
             .rotate(Vector3.Y, aimDeg)
@@ -431,19 +534,16 @@ public class World3DRenderer implements Disposable {
         modelBatch.render(inst, env);
     }
 
-    public void renderBrazier(float wx, float wy, float animTime) {
-        propBrazier.transform.idt().translate(wx * Hero3DRig.WORLD_SCALE, 0f, -wy * Hero3DRig.WORLD_SCALE).rotate(Vector3.Y, animTime * 30f);
-        modelBatch.render(propBrazier, env);
-    }
-
     public void renderPedestal(float wx, float wy, float scale) {
         propPedestal.transform.idt().translate(wx * Hero3DRig.WORLD_SCALE, 0f, -wy * Hero3DRig.WORLD_SCALE).scale(scale, scale, scale);
         modelBatch.render(propPedestal, env);
     }
 
-    public void render3DVfx(
+    public void render3DVfxAndSpells(
         List<GameEntities.TelegraphAoe> telegraphs,
         List<GameEntities.ProjectileEntity> projectiles,
+        List<GameEntities.Vfx3DEffect> vfx3d,
+        List<GameEntities.Shard3DParticle> shards,
         float animTime
     ) {
         for (GameEntities.TelegraphAoe t : telegraphs) {
@@ -451,13 +551,13 @@ public class World3DRenderer implements Disposable {
             float x3 = t.x * Hero3DRig.WORLD_SCALE;
             float z3 = -t.y * Hero3DRig.WORLD_SCALE;
             float r3 = t.radius * Hero3DRig.WORLD_SCALE;
-            if (t.element == ElementType.ICE_MAGIC) setRingColor(0.28f, 0.85f, 1.0f);
-            else setRingColor(1.0f, 0.26f, 0.18f);
+            ModelInstance outerRing = (t.element == ElementType.ICE_MAGIC) ? ringIce : ringFire;
+            ModelInstance innerRing = ringGold;
 
-            propAoeRing.transform.idt().translate(x3, 0.05f, z3).scale(r3, 1.4f, r3);
-            modelBatch.render(propAoeRing, env);
-            propAoeRing.transform.idt().translate(x3, 0.08f, z3).scale(r3 * prog, 2.0f, r3 * prog);
-            modelBatch.render(propAoeRing, env);
+            outerRing.transform.idt().translate(x3, 0.06f, z3).scale(r3, 1.5f, r3);
+            modelBatch.render(outerRing, env);
+            innerRing.transform.idt().translate(x3, 0.09f, z3).scale(r3 * prog, 2.2f, r3 * prog);
+            modelBatch.render(innerRing, env);
         }
 
         for (GameEntities.ProjectileEntity p : projectiles) {
@@ -465,30 +565,99 @@ public class World3DRenderer implements Disposable {
             float z3 = -p.y * Hero3DRig.WORLD_SCALE;
             float yaw = (float) Math.toDegrees(Math.atan2(p.vy, p.vx));
             propIceLance.transform.idt()
-                .translate(x3, 1.35f, z3)
+                .translate(x3, 1.45f, z3)
                 .rotate(Vector3.Y, yaw)
                 .rotate(Vector3.Z, -90f)
-                .rotate(Vector3.Y, animTime * 360f)
-                .scale(1.1f, 1.1f, 1.1f);
+                .rotate(Vector3.Y, animTime * 420f)
+                .scale(1.25f, 1.25f, 1.25f);
             modelBatch.render(propIceLance, env);
             if (p.fromPlayer) {
-                pushPointLight(p.x, p.y, 1.5f, 0.35f, 0.88f, 1.0f, 18f);
+                pushPointLight(p.x, p.y, 1.6f, 0.38f, 0.90f, 1.0f, 22f);
+            }
+        }
+
+        if (vfx3d != null) {
+            for (GameEntities.Vfx3DEffect fx : vfx3d) {
+                float prog = Math.min(1f, fx.elapsed / Math.max(0.05f, fx.duration));
+                float sc = fx.startScale + (fx.endScale - fx.startScale) * prog;
+                float y3 = fx.dropFromSky ? (14.0f * (1f - prog)) : fx.height3D;
+                float fadeAlpha = (prog < 0.7f) ? 0.94f : Math.max(0.15f, 0.94f * (1f - (prog - 0.7f) / 0.3f));
+
+                int cb = colorBucket(fx.tintRgba);
+                int fb = fadeAlpha > 0.75f ? 0 : (fadeAlpha > 0.50f ? 1 : (fadeAlpha > 0.30f ? 2 : 3));
+                int key = (fx.kind.ordinal() * 32) + (cb * 4 + fb);
+                ModelInstance inst = vfx3dPool.get(key);
+                if (inst == null) {
+                    int bRgba = bucketRgba(cb);
+                    inst = assets.instantiateVfx3D(fx.kind, bRgba);
+                    float bucketOp = (fb == 0) ? 0.94f : (fb == 1 ? 0.68f : (fb == 2 ? 0.44f : 0.22f));
+                    for (Material m : inst.materials) {
+                        BlendingAttribute ba = (BlendingAttribute) m.get(BlendingAttribute.Type);
+                        if (ba != null) ba.opacity = bucketOp;
+                    }
+                    vfx3dPool.put(key, inst);
+                }
+
+                inst.transform.idt()
+                    .translate(fx.x * Hero3DRig.WORLD_SCALE, y3, -fx.y * Hero3DRig.WORLD_SCALE)
+                    .rotate(Vector3.Y, fx.yawDeg + fx.elapsed * fx.spinSpeed)
+                    .rotate(Vector3.X, fx.pitchDeg)
+                    .scale(sc, sc, sc);
+                modelBatch.render(inst);
+                Color lc = bucketColor(cb);
+                pushPointLight(fx.x, fx.y, 2.2f, lc.r, lc.g, lc.b, 32f * fadeAlpha);
+            }
+        }
+
+        if (shards != null) {
+            for (GameEntities.Shard3DParticle sh : shards) {
+                float p = Math.max(0f, sh.life / sh.maxLife);
+                float sc = sh.size * (0.4f + p * 0.6f);
+                propIceLance.transform.idt()
+                    .translate(sh.x * Hero3DRig.WORLD_SCALE, sh.y3D, -sh.y * Hero3DRig.WORLD_SCALE)
+                    .rotate(Vector3.Y, sh.life * 320f)
+                    .rotate(Vector3.X, sh.life * 220f)
+                    .scale(sc, sc, sc);
+                modelBatch.render(propIceLance, env);
             }
         }
     }
 
-    private void setRingColor(float r, float g, float b) {
-        if (propAoeRing.materials.size > 0) {
-            Material m = propAoeRing.materials.get(0);
-            m.set(ColorAttribute.createDiffuse(r, g, b, 1f));
-            m.set(ColorAttribute.createEmissive(r, g, b, 1f));
+    private static int colorBucket(int rgba) {
+        int r = (rgba >>> 24) & 0xFF;
+        int g = (rgba >>> 16) & 0xFF;
+        int b = (rgba >>> 8) & 0xFF;
+        if (r > 215 && g > 190 && b < 130) return 2; // Gold
+        if (r > 215 && b < 115) return 1;            // Fire / Ember
+        if (r > 200 && b > 90 && g < 110) return 3;  // Crimson / Blood
+        if (b > 200 && g > 190 && r < 140) return 0; // Ice / Frost
+        if (g > 200 && r < 150) return 4;            // Emerald / Healing
+        return 5;                                    // Violet / Arcane
+    }
+
+    private static int bucketRgba(int cb) {
+        switch (cb) {
+            case 0: return 0x4FE8FFFF;
+            case 1: return 0xFF6B2BFF;
+            case 2: return 0xFACC15FF;
+            case 3: return 0xE11D48FF;
+            case 4: return 0x4ADE80FF;
+            default: return 0xC084FCFF;
         }
+    }
+
+    private static final Color[] BUCKET_COLORS = {
+        new Color(0x4FE8FFFF), new Color(0xFF6B2BFF), new Color(0xFACC15FF),
+        new Color(0xE11D48FF), new Color(0x4ADE80FF), new Color(0xC084FCFF)
+    };
+
+    private static Color bucketColor(int cb) {
+        return BUCKET_COLORS[Math.max(0, Math.min(BUCKET_COLORS.length - 1, cb))];
     }
 
     public Vector2 projectToStage(float wx, float height3D, float wy, Stage uiStage, Vector2 out) {
         tmpV3.set(wx * Hero3DRig.WORLD_SCALE, height3D, -wy * Hero3DRig.WORLD_SCALE);
         cam.project(tmpV3);
-        // Check if behind camera
         if (tmpV3.z > 1.0f) {
             out.set(-9999f, -9999f);
             return out;
@@ -497,19 +666,6 @@ public class World3DRenderer implements Disposable {
         uiStage.screenToStageCoordinates(tmpV2);
         out.set(tmpV2);
         return out;
-    }
-
-    public Vector2 pickWorldPlane(float screenX, float screenY, Vector2 outWorld) {
-        com.badlogic.gdx.math.collision.Ray ray = cam.getPickRay(screenX, screenY);
-        if (Math.abs(ray.direction.y) < 1e-4f) {
-            outWorld.set(0f, 0f);
-            return outWorld;
-        }
-        float t = -ray.origin.y / ray.direction.y;
-        float x3 = ray.origin.x + ray.direction.x * t;
-        float z3 = ray.origin.z + ray.direction.z * t;
-        outWorld.set(x3 / Hero3DRig.WORLD_SCALE, -z3 / Hero3DRig.WORLD_SCALE);
-        return outWorld;
     }
 
     public void resize(int w, int h) {
@@ -533,6 +689,7 @@ public class World3DRenderer implements Disposable {
     public void dispose() {
         disposeChunks();
         lootModelCache.clear();
+        vfx3dPool.clear();
         if (modelBatch != null) modelBatch.dispose();
         if (shadowBatch != null) shadowBatch.dispose();
         if (shadowLight != null) shadowLight.dispose();

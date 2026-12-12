@@ -49,6 +49,7 @@ public class PvPArenaScreen extends ScreenAdapter {
     private final World3DRenderer world3d;
     private final Map<Integer, Hero3DRig> playerRigs = new HashMap<>();
     private final Vector2 tmpProj = new Vector2();
+    private final Vector2 moveWorld = new Vector2();
 
     private Stage lobbyStage;
     private VirtualControlsHud hud;
@@ -177,7 +178,6 @@ public class PvPArenaScreen extends ScreenAdapter {
             @Override public void onSkillPressed(int slot) {
                 if (!inArena || !hero.canCastSkill(slot, game.save)) return;
                 RaceSkillDef.SkillInfo info = hero.consumeSkillCast(slot, game.save);
-                hero.attackAnimTimer = 0.28f;
                 hero.addAwakening(12f);
                 if (game.save.selectedRace == RaceType.ANGEL && slot == 1) {
                     hero.healWithOverhealShield(hero.maxHp * 0.2f);
@@ -190,6 +190,16 @@ public class PvPArenaScreen extends ScreenAdapter {
                     hero.dashTimer = 0.16f;
                     hero.invulnTimer = 0.22f;
                 }
+                HeroController.ActionAnimKind act = info.element == ElementType.ICE_MAGIC
+                    ? HeroController.ActionAnimKind.STAFF_SUMMON
+                    : (slot >= 2 ? HeroController.ActionAnimKind.WHIRLWIND_SPIN : HeroController.ActionAnimKind.LEAP_SLAM);
+                hero.triggerAction(act, 0.45f);
+                float deg = (float) Math.toDegrees(hero.aimAngle);
+                fx.spawnVfx3D(
+                    info.element == ElementType.ICE_MAGIC ? com.frostember.game.entities.GameEntities.Vfx3DEffect.Kind.ICE_ERUPTION : com.frostember.game.entities.GameEntities.Vfx3DEffect.Kind.FIRE_PILLAR,
+                    hero.x, hero.y, 0.05f, deg, 0f, 0.7f, 2.2f, 0.45f, 340f, info.element.colorRgba, false
+                );
+                fx.spawnShards3D(hero.x, hero.y, 1.1f, 12, 230f, info.element.colorRgba, 0.55f);
                 client.sendAttack(hero.aimAngle, slot + 1, info.element, info.radiusOrRange, 28f * info.damageMult);
             }
 
@@ -197,15 +207,25 @@ public class PvPArenaScreen extends ScreenAdapter {
                 if (!inArena || !hero.canUseUltimate()) return;
                 hero.awakeningCharge = 0f;
                 hero.invulnTimer = Math.max(hero.invulnTimer, 1.0f);
+                hero.triggerAction(HeroController.ActionAnimKind.ULTIMATE_ASCEND, 0.70f);
                 fx.spawnHdVfx(24 + game.save.selectedRace.ordinal(), hero.x, hero.y, 460f, 0f, 0.55f, game.save.selectedRace.colorRgba);
                 ElementType ultEl = (game.save.selectedRace == RaceType.MAGE || game.save.selectedRace == RaceType.ANGEL)
                     ? ElementType.ICE_MAGIC : ElementType.FIRE_MELEE;
+                fx.spawnVfx3D(com.frostember.game.entities.GameEntities.Vfx3DEffect.Kind.DOME_BURST, hero.x, hero.y, 0.05f, 0f, 0f, 1.0f, 4.5f, 0.68f, 220f, ultEl.colorRgba, false);
+                fx.spawnVfx3D(com.frostember.game.entities.GameEntities.Vfx3DEffect.Kind.VORTEX_TORNADO, hero.x, hero.y, 0.05f, 0f, 0f, 1.1f, 3.4f, 0.72f, 520f, 0xFACC15FF, false);
+                fx.spawnShards3D(hero.x, hero.y, 1.5f, 22, 300f, ultEl.colorRgba, 0.75f);
                 client.sendAttack(hero.aimAngle, 4, ultEl, 250f, 62f);
                 fx.addFloatingText("AWAKENING!", hero.x, hero.y + 42f, 0xFACC15FF, 1.45f);
             }
 
             @Override public void onDashPressed() {
-                if (inArena && hero.tryDash(hud.moveX, hud.moveY, game.save)) {
+                if (!inArena) return;
+                world3d.transformJoystickToWorld(hud.moveX, hud.moveY, moveWorld);
+                float dx = moveWorld.len2() > 0.01f ? moveWorld.x : (float) Math.cos(hero.aimAngle);
+                float dy = moveWorld.len2() > 0.01f ? moveWorld.y : (float) Math.sin(hero.aimAngle);
+                if (hero.tryDash(dx, dy, game.save)) {
+                    hero.triggerAction(HeroController.ActionAnimKind.DASH_BLITZ, 0.24f);
+                    fx.spawnDashAfterimage(hero, 0.30f);
                     game.audio.play(ProceduralAudio.Sfx.DASH);
                 }
             }
@@ -298,7 +318,7 @@ public class PvPArenaScreen extends ScreenAdapter {
         tickArena(dt);
 
         Gdx.gl.glClearColor(0.06f, 0.08f, 0.13f, 1f);
-        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
         renderArenaWorld();
         hud.render();
         renderArenaOverlays();
@@ -329,6 +349,16 @@ public class PvPArenaScreen extends ScreenAdapter {
 
     private void tickArena(float dt) {
         hud.update(dt, hero, game.save);
+        if (hud.resetCamRequested) {
+            hud.resetCamRequested = false;
+            world3d.camYawDeg = 0f;
+            game.save.cameraPitchDeg = 28f;
+        }
+        world3d.camYawDeg += hud.camDeltaYawDeg;
+        hud.camDeltaYawDeg = 0f;
+        game.save.cameraPitchDeg = Math.max(14f, Math.min(68f, game.save.cameraPitchDeg + hud.camDeltaPitchDeg));
+        hud.camDeltaPitchDeg = 0f;
+
         hero.updateTimers(dt);
 
         // Sync local HP/Mana & position from authoritative server snapshot
@@ -360,10 +390,11 @@ public class PvPArenaScreen extends ScreenAdapter {
         }
 
         boolean alive = me == null || me.hp > 0f;
+        world3d.transformJoystickToWorld(hud.moveX, hud.moveY, moveWorld);
         if (alive) {
             float spd = hero.dashTimer > 0f ? hero.getEffectiveMoveSpeed() * 2.85f : hero.getEffectiveMoveSpeed();
-            float vx = hero.dashTimer > 0f ? hero.dashDirX * spd : hud.moveX * spd;
-            float vy = hero.dashTimer > 0f ? hero.dashDirY * spd : hud.moveY * spd;
+            float vx = hero.dashTimer > 0f ? hero.dashDirX * spd : moveWorld.x * spd;
+            float vy = hero.dashTimer > 0f ? hero.dashDirY * spd : moveWorld.y * spd;
             float nx = hero.x + vx * dt;
             float ny = hero.y + vy * dt;
             if (!arenaMap.isSolidWorld(nx, hero.y)) hero.x = nx;
@@ -371,7 +402,7 @@ public class PvPArenaScreen extends ScreenAdapter {
 
             // Aim
             if (hud.aimDragging) {
-                hero.aimAngle = hud.manualAimAngle;
+                hero.aimAngle = hud.manualAimAngle - (float) Math.toRadians(world3d.camYawDeg);
             } else if (game.save.autoAimAssist) {
                 MultiplayerClient.RemotePlayer nearest = null;
                 float best = 360f;
@@ -382,18 +413,28 @@ public class PvPArenaScreen extends ScreenAdapter {
                 }
                 if (nearest != null) {
                     hero.aimAngle = (float) Math.atan2(nearest.y - hero.y, nearest.x - hero.x);
-                } else if (Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f) {
-                    hero.aimAngle = (float) Math.atan2(hud.moveY, hud.moveX);
+                } else if (moveWorld.len2() > 0.01f) {
+                    hero.aimAngle = (float) Math.atan2(moveWorld.y, moveWorld.x);
                 }
-            } else if (Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f) {
-                hero.aimAngle = (float) Math.atan2(hud.moveY, hud.moveX);
+            } else if (moveWorld.len2() > 0.01f) {
+                hero.aimAngle = (float) Math.atan2(moveWorld.y, moveWorld.x);
             }
 
             if (hud.attackHeld && hero.basicAtkCooldown <= 0f) {
                 WeaponArchetype wpn = getActiveArenaWeapon();
                 hero.basicAtkCooldown = Math.max(0.22f, 0.50f / (hero.getEffectiveAttackSpeed() * wpn.baseAttackSpeed));
-                hero.attackAnimTimer = 0.22f;
+                HeroController.ActionAnimKind atkAct = (hero.comboStep % 2 == 1)
+                    ? HeroController.ActionAnimKind.SLASH_1
+                    : HeroController.ActionAnimKind.SLASH_0;
+                hero.triggerAction(atkAct, 0.24f);
+                hero.comboStep = (hero.comboStep + 1) % 3;
                 hero.addAwakening(5f);
+                fx.spawnVfx3D(
+                    com.frostember.game.entities.GameEntities.Vfx3DEffect.Kind.SLASH_CRESCENT,
+                    hero.x, hero.y, 1.35f, (float) Math.toDegrees(hero.aimAngle),
+                    atkAct == HeroController.ActionAnimKind.SLASH_1 ? 165f : 12f,
+                    0.8f, 1.65f, 0.24f, 460f, wpn.defaultElement.colorRgba, false
+                );
                 float baseDmg = (wpn.isRangedIce() ? hero.stats.magic : hero.getEffectiveAttack()) * 0.45f * wpn.damageCoefficient;
                 client.sendAttack(hero.aimAngle, 0, wpn.defaultElement, wpn.baseRange, baseDmg);
             }
@@ -451,7 +492,7 @@ public class PvPArenaScreen extends ScreenAdapter {
         if (stateSendAccum >= 0.05f) {
             stateSendAccum = 0f;
             client.sendState(
-                hero.x, hero.y, hero.aimAngle, hud.moveX, hud.moveY,
+                hero.x, hero.y, hero.aimAngle, moveWorld.x, moveWorld.y,
                 hero.blocking, hero.dashTimer > 0f, hero.stats.canFly, getActiveArenaWeapon()
             );
         }
@@ -467,7 +508,7 @@ public class PvPArenaScreen extends ScreenAdapter {
                 client.dropCountdown, wpnLabel, client.pingMs)
         );
 
-        world3d.updateCamera25D(hero.x, hero.y, game.save.cameraZoom, game.save.cameraPitchDeg, 0f, 0f);
+        world3d.updateOrbitCamera(hero.x, hero.y, game.save.cameraZoom, game.save.cameraPitchDeg, world3d.camYawDeg, 0f, 0f, arenaMap::isSolidWorld);
     }
 
     private WeaponArchetype getActiveArenaWeapon() {
@@ -505,14 +546,18 @@ public class PvPArenaScreen extends ScreenAdapter {
                 isSelf ? arenaWeaponRarity : rp.weaponRarity,
                 isSelf ? game.save.equipped.get(GearSlot.SHIELD) : null
             );
-            rig.updatePose(
-                rx, ry, aim, 1.0f, mv, atkT, hero.comboStep,
+            boolean selfMoving = isSelf && moveWorld.len2() > 0.01f;
+            rig.updatePoseWithAction(
+                rx, ry, aim, 1.0f,
+                isSelf ? selfMoving : mv,
+                isSelf ? hero.activeAction : HeroController.ActionAnimKind.NONE,
+                atkT, isSelf ? hero.activeActionDuration : 0.24f, hero.comboStep,
                 blk, dash, fly, rp.hitFlashTimer, animTime
             );
         }
 
         world3d.configureFrameLights(
-            game.save.realTimeShadows, game.save.dynamicLights,
+            game.save.realTimeShadows, game.save.dynamicLights, game.save.nightVision,
             hero.x, hero.y, getActiveArenaWeapon().defaultElement, animTime
         );
         for (MultiplayerClient.RemoteDrop d : client.drops.values()) {
@@ -536,24 +581,10 @@ public class PvPArenaScreen extends ScreenAdapter {
         Gdx.gl.glClearColor(clr.r, clr.g, clr.b, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
-        // 2. 1440p Colosseum Sky Backdrop
-        hud.stage.getViewport().apply();
-        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
-        SpriteBatch batch = game.batch;
-        batch.setProjectionMatrix(hud.stage.getCamera().combined);
-        batch.begin();
-        Texture bg = game.assets3d.getBackdrop(7);
-        if (bg != null) {
-            batch.setColor(0.66f, 0.72f, 0.86f, 1f);
-            batch.draw(bg, 0f, 0f, hud.stage.getViewport().getWorldWidth(), hud.stage.getViewport().getWorldHeight());
-            batch.setColor(Color.WHITE);
-        }
-        batch.end();
-
-        // 3. Full 3D PvP Arena + 30s Random Drops + 3D Combatants + VFX
-        Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+        // 2. Full 3D Colosseum Pass (360 SkyDome + Arena + 30s Random Drops + 3D Combatants + 3D Volumetric VFX)
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
         world3d.modelBatch.begin(world3d.cam);
+        world3d.renderSkyDome();
         world3d.renderVisibleChunks(world3d.modelBatch, hero.x, hero.y, false);
         for (MultiplayerClient.RemoteDrop d : client.drops.values()) {
             world3d.renderFloorLoot3D(d.x, d.y, d.item, 0, animTime + d.dropId, animTime);
@@ -564,9 +595,12 @@ public class PvPArenaScreen extends ScreenAdapter {
                 if (rig != null) rig.render(world3d.modelBatch, world3d.env);
             }
         }
-        world3d.render3DVfx(fx.telegraphs, fx.projectiles, animTime);
+        world3d.render3DVfxAndSpells(fx.telegraphs, fx.projectiles, fx.vfx3d, fx.shards3d, animTime);
         world3d.modelBatch.end();
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+
+        SpriteBatch batch = game.batch;
+        hud.stage.getViewport().apply();
 
         // 4. 1440p Projected Overhead Player Nameplates, Drop Rarity Tags, and Combat Numbers
         batch.setProjectionMatrix(hud.stage.getCamera().combined);

@@ -64,8 +64,11 @@ public class SaveData {
     public boolean highParticles = true;
     public boolean realTimeShadows = true;
     public boolean dynamicLights = true;
+    public boolean nightVision = true;
+    public boolean freeOrbitCam = true;
     public float cameraZoom = 1.0f;
-    public float cameraPitchDeg = 48.0f;
+    public float cameraPitchDeg = 28.0f;
+    public float cameraSensitivity = 1.0f;
     public float joystickScale = 1.0f;
     public String serverHost = "127.0.0.1";
     public int serverPort = 7777;
@@ -137,7 +140,8 @@ public class SaveData {
           .append(clean(serverHost)).append(',').append(serverPort).append(',')
           .append(musicVolume).append(',').append(pMask).append(',')
           .append(equippedPet == null ? -1 : equippedPet.ordinal()).append(',')
-          .append(realTimeShadows).append(',').append(dynamicLights).append(',').append(cameraPitchDeg).append('|');
+          .append(realTimeShadows).append(',').append(dynamicLights).append(',').append(cameraPitchDeg).append(',')
+          .append(nightVision).append(',').append(freeOrbitCam).append(',').append(cameraSensitivity).append('|');
 
         // Equipped
         boolean firstEq = true;
@@ -243,7 +247,12 @@ public class SaveData {
             if (cfg.length >= 19) {
                 d.realTimeShadows = Boolean.parseBoolean(cfg[16]);
                 d.dynamicLights = Boolean.parseBoolean(cfg[17]);
-                d.cameraPitchDeg = Math.max(32f, Math.min(68f, Float.parseFloat(cfg[18])));
+                d.cameraPitchDeg = Math.max(14f, Math.min(68f, Float.parseFloat(cfg[18])));
+            }
+            if (cfg.length >= 22) {
+                d.nightVision = Boolean.parseBoolean(cfg[19]);
+                d.freeOrbitCam = Boolean.parseBoolean(cfg[20]);
+                d.cameraSensitivity = Math.max(0.4f, Math.min(2.2f, Float.parseFloat(cfg[21])));
             }
 
             if (p.length > 16 && !p[16].isEmpty()) {

@@ -49,7 +49,12 @@ public class HeroController {
     public int comboCount = 0;
     public float comboResetTimer = 0f;
 
-    // v2.0 Combo chain, Awakening Ultimate, Hit-Stop & Companion Pet state
+    // v2.0 Combo chain, Crazy 3D Action Animations, Awakening Ultimate, Hit-Stop & Companion Pet state
+    public enum ActionAnimKind {
+        NONE, SLASH_0, SLASH_1, LEAP_SLAM, WHIRLWIND_SPIN, STAFF_SUMMON, SHIELD_BASH, DASH_BLITZ, ULTIMATE_ASCEND
+    }
+    public ActionAnimKind activeAction = ActionAnimKind.NONE;
+    public float activeActionDuration = 0.25f;
     public int comboStep = 0;
     public float comboChainTimer = 0f;
     public float attackAnimTimer = 0f;
@@ -57,6 +62,12 @@ public class HeroController {
     public float awakeningActiveTimer = 0f;
     public float hitStopTimer = 0f;
     public float petX, petY, petAttackTimer = 1.5f;
+
+    public void triggerAction(ActionAnimKind kind, float duration) {
+        this.activeAction = kind;
+        this.activeActionDuration = Math.max(0.14f, duration);
+        this.attackAnimTimer = this.activeActionDuration;
+    }
 
     public HeroController(SaveData save) {
         recomputeFromSave(save, true);
@@ -125,7 +136,10 @@ public class HeroController {
         if (aegisBuffTimer > 0f) aegisBuffTimer -= dt;
         if (feastBuffTimer > 0f) feastBuffTimer -= dt;
         if (stormhareCritReady > 0f) stormhareCritReady -= dt;
-        if (attackAnimTimer > 0f) attackAnimTimer -= dt;
+        if (attackAnimTimer > 0f) {
+            attackAnimTimer -= dt;
+            if (attackAnimTimer <= 0f) activeAction = ActionAnimKind.NONE;
+        }
         if (awakeningActiveTimer > 0f) awakeningActiveTimer -= dt;
         if (hitStopTimer > 0f) hitStopTimer -= dt;
         if (comboChainTimer > 0f) {

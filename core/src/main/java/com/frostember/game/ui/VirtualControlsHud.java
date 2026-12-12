@@ -55,6 +55,14 @@ public class VirtualControlsHud implements Disposable {
     private final Vector2 joyKnob = new Vector2(150f, 150f);
     public float moveX = 0f, moveY = 0f;
 
+    // Free-look 3D orbit camera state (consumed & cleared each frame by world screen)
+    private int camPointer = -1;
+    private float lastCamX = 0f, lastCamY = 0f;
+    public float camDeltaYawDeg = 0f;
+    public float camDeltaPitchDeg = 0f;
+    public boolean resetCamRequested = false;
+    private final Actor camOrbitZone;
+
     // Action hold states
     public boolean attackHeld = false;
     public boolean shieldHeld = false;
@@ -87,9 +95,42 @@ public class VirtualControlsHud implements Disposable {
 
         Skin skin = game.ui.skin;
 
-        // Left half invisible dynamic joystick capture zone
+        // Full-screen background free-look 3D orbit zone (captures drag anywhere outside buttons & joystick)
+        camOrbitZone = new Actor();
+        camOrbitZone.setBounds(0, 0, 1600f, 900f);
+        camOrbitZone.addListener(new InputListener() {
+            @Override
+            public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
+                if (!game.save.freeOrbitCam) return false;
+                if (camPointer != -1 || pointer == movePointer) return false;
+                camPointer = pointer;
+                lastCamX = x;
+                lastCamY = y;
+                return true;
+            }
+
+            @Override
+            public void touchDragged(InputEvent event, float x, float y, int pointer) {
+                if (pointer != camPointer || !game.save.freeOrbitCam) return;
+                float sens = Math.max(0.4f, Math.min(2.2f, game.save.cameraSensitivity));
+                float dx = x - lastCamX;
+                float dy = y - lastCamY;
+                lastCamX = x;
+                lastCamY = y;
+                camDeltaYawDeg -= dx * 0.28f * sens;
+                camDeltaPitchDeg -= dy * 0.16f * sens;
+            }
+
+            @Override
+            public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
+                if (pointer == camPointer) camPointer = -1;
+            }
+        });
+        stage.addActor(camOrbitZone);
+
+        // Left-bottom dynamic joystick capture zone (leaves upper screen & right half free for camera look)
         Actor joyZone = new Actor();
-        joyZone.setBounds(0, 0, 640, 580);
+        joyZone.setBounds(0, 0, 480, 430);
         joyZone.addListener(new InputListener() {
             @Override
             public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
@@ -130,6 +171,7 @@ public class VirtualControlsHud implements Disposable {
         // Top HUD Table
         Table root = new Table();
         root.setFillParent(true);
+        root.setTouchable(Touchable.childrenOnly);
         root.pad(12f);
 
         Table topLeft = new Table();
@@ -160,6 +202,10 @@ public class VirtualControlsHud implements Disposable {
         gemPill.add(new Image(new TextureRegionDrawable(game.sprites.blueGem))).size(20f, 20f).padRight(6f);
         gemPill.add(lblGems);
 
+        TextButton btnCamRst = UiHelper.smallBtn(skin, "CAM", 0x22D3EEFF);
+        btnCamRst.addListener(new ClickListener() {
+            @Override public void clicked(InputEvent e, float x, float y) { resetCamRequested = true; }
+        });
         TextButton btnBag = UiHelper.smallBtn(skin, "GEAR", 0xF59E0BFF);
         btnBag.addListener(new ClickListener() {
             @Override public void clicked(InputEvent e, float x, float y) { callback.onOpenBag(); }
@@ -174,6 +220,7 @@ public class VirtualControlsHud implements Disposable {
         });
 
         topRight.add(gemPill).padRight(8f);
+        topRight.add(btnCamRst).height(38f).padRight(6f);
         topRight.add(btnBag).height(38f).padRight(6f);
         topRight.add(btnSk).height(38f).padRight(6f);
         topRight.add(btnMenu).height(38f);
@@ -445,6 +492,7 @@ public class VirtualControlsHud implements Disposable {
 
     public void resize(int w, int h) {
         stage.getViewport().update(w, h, true);
+        camOrbitZone.setBounds(0f, 0f, stage.getViewport().getWorldWidth(), stage.getViewport().getWorldHeight());
     }
 
     @Override

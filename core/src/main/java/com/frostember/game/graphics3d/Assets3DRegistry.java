@@ -4,16 +4,21 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.utils.Disposable;
+import com.frostember.game.entities.GameEntities;
 import com.frostember.shared.model.*;
 
 import java.util.HashMap;
@@ -63,6 +68,41 @@ public class Assets3DRegistry implements Disposable {
                 VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal);
         }
         return fallbackModel;
+    }
+
+    public boolean hasModel(String relPath) {
+        return modelCache.containsKey(relPath);
+    }
+
+    public boolean hasTexture(String relPath) {
+        return texCache.containsKey(relPath);
+    }
+
+    public Texture stageDecodedTexture(String relPath, Pixmap pm, boolean mipmap) {
+        if (relPath == null || pm == null) return null;
+        Texture existing = texCache.get(relPath);
+        if (existing != null) {
+            pm.dispose();
+            return existing;
+        }
+        Texture tex = new Texture(pm, mipmap);
+        pm.dispose();
+        if (mipmap) {
+            tex.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+        } else {
+            tex.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        }
+        tex.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat);
+        texCache.put(relPath, tex);
+        return tex;
+    }
+
+    public void stageParsedModel(String relPath, F3dModelLoader.ParsedModel pm) {
+        if (relPath == null || pm == null || modelCache.containsKey(relPath)) return;
+        Model m = new Model(pm.data);
+        CachedModel cm = new CachedModel(m, pm.texSpecs);
+        applySpecTextures(m, pm.texSpecs);
+        modelCache.put(relPath, cm);
     }
 
     public Texture getMipmappedTexture(String relPath) {
@@ -229,6 +269,54 @@ public class Assets3DRegistry implements Disposable {
 
     public ModelInstance instantiateProp(String propName) {
         return instantiate("models/props/" + propName + ".f3d");
+    }
+
+    public ModelInstance instantiateSkyDome(int biomeIdx) {
+        int b = Math.max(0, Math.min(5, biomeIdx));
+        ModelInstance inst = instantiate("models/env/skydome.f3d");
+        Texture skyTex = getMipmappedTexture("textures/env/sky_" + b + ".png");
+        if (inst.materials.size > 0) {
+            Material m = inst.materials.get(0);
+            m.set(IntAttribute.createCullFace(0));
+            m.set(new DepthTestAttribute(GL20.GL_LEQUAL, false));
+            if (skyTex != null) {
+                m.set(TextureAttribute.createDiffuse(skyTex));
+                m.set(TextureAttribute.createEmissive(skyTex));
+            }
+        }
+        return inst;
+    }
+
+    public ModelInstance instantiateVfx3D(GameEntities.Vfx3DEffect.Kind kind, int colorRgba) {
+        String fname;
+        int texIdx = 0;
+        switch (kind) {
+            case SLASH_CRESCENT: fname = "slash_crescent"; break;
+            case VORTEX_TORNADO: fname = "vortex_spiral"; break;
+            case ICE_ERUPTION: fname = "ice_eruption"; break;
+            case FIRE_PILLAR: fname = "fire_pillar"; texIdx = 1; break;
+            case DOME_BURST: fname = "dome_burst"; break;
+            case METEOR_DROP: default: fname = "meteor_core"; texIdx = 1; break;
+        }
+        ModelInstance inst = instantiate("models/vfx/" + fname + ".f3d");
+        Color c = new Color(colorRgba);
+        if (c.r > 0.85f && c.b < 0.45f) texIdx = 1; // Fire glow
+        else if (c.r > 0.85f && c.g > 0.75f && c.b < 0.5f) texIdx = 2; // Gold
+        else if (c.r > 0.8f && c.b > 0.35f && c.g < 0.4f) texIdx = 3; // Crimson
+
+        Texture t = getMipmappedTexture("textures/vfx/vfx3d_" + texIdx + ".png");
+        for (Material m : inst.materials) {
+            m.set(new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.92f));
+            m.set(IntAttribute.createCullFace(0));
+            m.set(new DepthTestAttribute(GL20.GL_LEQUAL, false));
+            m.set(ColorAttribute.createDiffuse(c));
+            m.set(ColorAttribute.createEmissive(c));
+            if (t != null) {
+                m.set(TextureAttribute.createDiffuse(t));
+                m.set(TextureAttribute.createEmissive(t));
+            }
+        }
+        return inst;
     }
 
     public void clearTextureCache() {

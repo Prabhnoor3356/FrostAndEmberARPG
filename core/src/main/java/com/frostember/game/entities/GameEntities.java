@@ -44,26 +44,26 @@ public final class GameEntities {
             this.y = y;
 
             if (isBoss) {
-                this.maxHp = 520f * diffScale;
-                this.speed = 92f;
-                this.attackDamage = 24f * (float) Math.pow(diffScale, 0.72);
-                this.specialCooldown = 2.4f;
+                this.maxHp = 2250f * diffScale;
+                this.speed = 96f;
+                this.attackDamage = 25f * (float) Math.pow(diffScale, 0.72);
+                this.specialCooldown = 2.3f;
             } else if (kind == EnemyKind.EMBER_KNIGHT) {
-                this.maxHp = 135f * diffScale;
-                this.speed = 88f;
-                this.attackDamage = 18f * (float) Math.pow(diffScale, 0.70);
+                this.maxHp = 440f * diffScale;
+                this.speed = 92f;
+                this.attackDamage = 19f * (float) Math.pow(diffScale, 0.70);
             } else if (kind == EnemyKind.ICE_CULTIST) {
-                this.maxHp = 85f * diffScale;
-                this.speed = 76f;
-                this.attackDamage = 15f * (float) Math.pow(diffScale, 0.70);
+                this.maxHp = 285f * diffScale;
+                this.speed = 78f;
+                this.attackDamage = 16f * (float) Math.pow(diffScale, 0.70);
             } else if (kind == EnemyKind.CRIMSON_BAT) {
-                this.maxHp = 75f * diffScale;
-                this.speed = 135f;
-                this.attackDamage = 13f * (float) Math.pow(diffScale, 0.68);
-            } else {
-                this.maxHp = 95f * diffScale;
-                this.speed = 98f;
+                this.maxHp = 245f * diffScale;
+                this.speed = 138f;
                 this.attackDamage = 14f * (float) Math.pow(diffScale, 0.68);
+            } else {
+                this.maxHp = 315f * diffScale;
+                this.speed = 102f;
+                this.attackDamage = 15f * (float) Math.pow(diffScale, 0.68);
             }
             this.hp = this.maxHp;
             this.attackCooldown = 0.6f;
@@ -205,6 +205,62 @@ public final class GameEntities {
             this.kind = kind;
             this.x = x;
             this.y = y;
+        }
+    }
+
+    public static class Vfx3DEffect {
+        public enum Kind { SLASH_CRESCENT, VORTEX_TORNADO, ICE_ERUPTION, FIRE_PILLAR, DOME_BURST, METEOR_DROP }
+        public final Kind kind;
+        public float x, y, height3D;
+        public float startScale, endScale;
+        public float yawDeg, pitchDeg, spinSpeed;
+        public float elapsed = 0f, duration;
+        public final int tintRgba;
+        public final boolean dropFromSky;
+
+        public Vfx3DEffect(
+            Kind kind, float x, float y, float height3D,
+            float startScale, float endScale,
+            float yawDeg, float pitchDeg, float spinSpeed,
+            float duration, int tintRgba, boolean dropFromSky
+        ) {
+            this.kind = kind;
+            this.x = x;
+            this.y = y;
+            this.height3D = height3D;
+            this.startScale = startScale;
+            this.endScale = endScale;
+            this.yawDeg = yawDeg;
+            this.pitchDeg = pitchDeg;
+            this.spinSpeed = spinSpeed;
+            this.duration = Math.max(0.08f, duration);
+            this.tintRgba = tintRgba;
+            this.dropFromSky = dropFromSky;
+        }
+    }
+
+    public static class Shard3DParticle {
+        public float x, y3D, y;
+        public float vx, vy3D, vy;
+        public float size, life, maxLife;
+        public final int colorRgba;
+
+        public Shard3DParticle(float x, float y3D, float y, float vx, float vy3D, float vy, float size, float life, int colorRgba) {
+            this.x = x; this.y3D = y3D; this.y = y;
+            this.vx = vx; this.vy3D = vy3D; this.vy = vy;
+            this.size = size; this.life = life; this.maxLife = life;
+            this.colorRgba = colorRgba;
+        }
+    }
+
+    public static class AfterimageGhost {
+        public float x, y, yawDeg, life, maxLife;
+        public final int tintRgba;
+
+        public AfterimageGhost(float x, float y, float yawDeg, float life, int tintRgba) {
+            this.x = x; this.y = y; this.yawDeg = yawDeg;
+            this.life = life; this.maxLife = life;
+            this.tintRgba = tintRgba;
         }
     }
 }

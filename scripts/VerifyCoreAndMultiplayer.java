@@ -4,6 +4,7 @@ import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable;
 import com.frostember.game.data.RaceSkillDef;
 import com.frostember.game.data.StoryCampaignData;
+import com.frostember.game.entities.GameEntities;
 import com.frostember.game.graphics3d.F3dModelLoader;
 import com.frostember.game.world.DungeonMap;
 import com.frostember.shared.model.*;
@@ -79,6 +80,9 @@ public class VerifyCoreAndMultiplayer {
         save.realTimeShadows = false;
         save.dynamicLights = true;
         save.cameraPitchDeg = 54f;
+        save.nightVision = false;
+        save.freeOrbitCam = true;
+        save.cameraSensitivity = 1.45f;
         assertTrue(save.equipped.size() == 8, "Expected all 8 gear slots populated");
         Random rng = new Random(77);
         for (int i = 0; i < 40; i++) {
@@ -91,7 +95,19 @@ public class VerifyCoreAndMultiplayer {
         assertTrue(restored.hybridRune == RaceType.MAGE, "SaveData roundtrip lost hybrid rune");
         assertTrue(restored.equippedPet == PetType.FROST_WISP, "SaveData roundtrip lost pet");
         assertTrue(restored.equipped.get(GearSlot.WEAPON).enchant == EnchantType.HELLFIRE, "SaveData roundtrip lost enchant");
-        assertTrue(!restored.realTimeShadows && restored.dynamicLights && Math.abs(restored.cameraPitchDeg - 54f) < 0.01f, "SaveData 3D settings lost");
+        assertTrue(
+            !restored.realTimeShadows && restored.dynamicLights
+            && !restored.nightVision && restored.freeOrbitCam
+            && Math.abs(restored.cameraSensitivity - 1.45f) < 0.01f
+            && Math.abs(restored.cameraPitchDeg - 54f) < 0.01f,
+            "SaveData 3D settings lost"
+        );
+
+        // 2b. Verify Boosted Enemy & Boss Health
+        GameEntities.EnemyEntity slime = new GameEntities.EnemyEntity(GameEntities.EnemyKind.FROST_SLIME, "TestSlime", 0f, 0f, 1.0f, false);
+        GameEntities.EnemyEntity boss = new GameEntities.EnemyEntity(GameEntities.EnemyKind.BOSS, "TestBoss", 0f, 0f, 1.0f, true);
+        assertTrue(slime.maxHp >= 300f, "Expected boosted enemy HP >= 300, got " + slime.maxHp);
+        assertTrue(boss.maxHp >= 2000f, "Expected boosted boss HP >= 2000, got " + boss.maxHp);
 
         // 3. Verify 12 Story Levels & Dungeon Connectivity
         assertTrue(StoryCampaignData.getLevelCount() == 12, "Expected 12 story levels");
@@ -211,7 +227,13 @@ public class VerifyCoreAndMultiplayer {
             for (int b = 0; b < 12; b++) {
                 assertTrue(new File("android/assets/portraits/boss_" + b + ".png").isFile(), "Missing boss portrait " + b);
             }
-            System.out.println("Verified " + f3ds.size() + " 3D .f3d models + all linked PBR textures + 1440p fonts/backdrops!");
+            for (int i = 0; i < 6; i++) {
+                assertTrue(new File("android/assets/textures/env/sky_" + i + ".png").isFile(), "Missing sky dome tex " + i);
+            }
+            for (String v3d : new String[]{"models/env/skydome.f3d", "models/vfx/slash_crescent.f3d", "models/vfx/vortex_spiral.f3d", "models/vfx/ice_eruption.f3d", "models/vfx/fire_pillar.f3d", "models/vfx/dome_burst.f3d", "models/vfx/meteor_core.f3d"}) {
+                assertTrue(new File("android/assets/" + v3d).isFile(), "Missing 3D SkyDome/VFX mesh: " + v3d);
+            }
+            System.out.println("Verified " + f3ds.size() + " 3D .f3d models + SkyDome + 6 3D VFX meshes + PBR maps + fonts/backdrops!");
         }
 
         System.out.println("ALL VERIFICATION CHECKS PASSED!");

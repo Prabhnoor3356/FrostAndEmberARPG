@@ -29,6 +29,7 @@ import com.frostember.shared.model.RaceType;
 import com.frostember.shared.model.WeaponArchetype;
 import com.frostember.shared.net.Protocol;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -50,6 +51,7 @@ public class TownHubScreen extends ScreenAdapter {
     private final HeroInspectModal inspectModal;
     private final List<GameEntities.EnemyEntity> dummyList;
     private final Vector2 tmpProj = new Vector2();
+    private final Vector2 moveWorld = new Vector2();
 
     private float animTime = 0f;
     private Window storyPortalModal;
@@ -98,7 +100,12 @@ public class TownHubScreen extends ScreenAdapter {
                 }
             }
             @Override public void onDashPressed() {
-                if (hero.tryDash(hud.moveX, hud.moveY, game.save)) {
+                world3d.transformJoystickToWorld(hud.moveX, hud.moveY, moveWorld);
+                float dx = moveWorld.len2() > 0.01f ? moveWorld.x : (float) Math.cos(hero.aimAngle);
+                float dy = moveWorld.len2() > 0.01f ? moveWorld.y : (float) Math.sin(hero.aimAngle);
+                if (hero.tryDash(dx, dy, game.save)) {
+                    hero.triggerAction(HeroController.ActionAnimKind.DASH_BLITZ, 0.24f);
+                    fx.spawnDashAfterimage(hero, 0.30f);
                     game.audio.play(ProceduralAudio.Sfx.DASH);
                 }
             }
@@ -160,8 +167,7 @@ public class TownHubScreen extends ScreenAdapter {
             @Override public void clicked(InputEvent e, float x, float y) {
                 storyPortalModal.remove();
                 game.audio.play(ProceduralAudio.Sfx.BOSS_ROAR);
-                game.setScreen(new DungeonScreen(game, 1, DungeonScreen.GameMode.BOSS_RUSH));
-                dispose();
+                launchDungeon(1, DungeonScreen.GameMode.BOSS_RUSH, StoryCampaignData.getLevel(1).biome.ordinal());
             }
         });
         TextButton btnEndless = UiHelper.coloredBtn(skin, "ENDLESS ABYSS\nBest: Wave " + game.save.endlessBestWave, 0xC084FCFF);
@@ -169,8 +175,7 @@ public class TownHubScreen extends ScreenAdapter {
             @Override public void clicked(InputEvent e, float x, float y) {
                 storyPortalModal.remove();
                 game.audio.play(ProceduralAudio.Sfx.LEVEL_UP);
-                game.setScreen(new DungeonScreen(game, 1, DungeonScreen.GameMode.ENDLESS_ABYSS));
-                dispose();
+                launchDungeon(1, DungeonScreen.GameMode.ENDLESS_ABYSS, 0);
             }
         });
         specialRow.add(btnBossRush).growX().height(64f).padRight(8f);
@@ -207,8 +212,7 @@ public class TownHubScreen extends ScreenAdapter {
                     @Override public void clicked(InputEvent e, float x, float y) {
                         storyPortalModal.remove();
                         game.audio.play(ProceduralAudio.Sfx.LEVEL_UP);
-                        game.setScreen(new DungeonScreen(game, cfg.levelNumber));
-                        dispose();
+                        launchDungeon(cfg.levelNumber, DungeonScreen.GameMode.STORY, cfg.biome.ordinal());
                     }
                 });
                 row.add(enter).size(140f, 44f).padLeft(8f);
@@ -239,6 +243,16 @@ public class TownHubScreen extends ScreenAdapter {
         hud.stage.addActor(storyPortalModal);
     }
 
+    private void launchDungeon(int levelNum, DungeonScreen.GameMode mode, int biomeIdx) {
+        List<String> tex = new ArrayList<>();
+        List<String> mdl = new ArrayList<>();
+        LoadingScreen.collectSceneAssets(biomeIdx, game.save.selectedRace.ordinal(), levelNum, false, tex, mdl);
+        String label = mode == DungeonScreen.GameMode.BOSS_RUSH ? "BOSS RUSH"
+            : (mode == DungeonScreen.GameMode.ENDLESS_ABYSS ? "ENDLESS ABYSS" : ("LEVEL " + levelNum));
+        game.setScreen(new LoadingScreen(game, "ENTERING " + label, tex, mdl, () -> new DungeonScreen(game, levelNum, mode)));
+        dispose();
+    }
+
     @Override
     public void show() {
         Gdx.input.setInputProcessor(hud.stage);
@@ -249,22 +263,33 @@ public class TownHubScreen extends ScreenAdapter {
     public void render(float dt) {
         animTime += dt;
         hud.update(dt, hero, game.save);
+        if (hud.resetCamRequested) {
+            hud.resetCamRequested = false;
+            world3d.camYawDeg = 0f;
+            game.save.cameraPitchDeg = 28f;
+        }
+        world3d.camYawDeg += hud.camDeltaYawDeg;
+        hud.camDeltaYawDeg = 0f;
+        game.save.cameraPitchDeg = Math.max(14f, Math.min(68f, game.save.cameraPitchDeg + hud.camDeltaPitchDeg));
+        hud.camDeltaPitchDeg = 0f;
+
         hero.updateTimers(dt);
         fx.updatePetCompanion(dt, hero, game.save, dummyList, this::onHitDummy);
 
-        // Movement & dash
+        // Camera-relative 3D Movement & dash
+        world3d.transformJoystickToWorld(hud.moveX, hud.moveY, moveWorld);
         float spd = hero.dashTimer > 0f ? hero.getEffectiveMoveSpeed() * 2.8f : hero.getEffectiveMoveSpeed();
-        float vx = hero.dashTimer > 0f ? hero.dashDirX * spd : hud.moveX * spd;
-        float vy = hero.dashTimer > 0f ? hero.dashDirY * spd : hud.moveY * spd;
+        float vx = hero.dashTimer > 0f ? hero.dashDirX * spd : moveWorld.x * spd;
+        float vy = hero.dashTimer > 0f ? hero.dashDirY * spd : moveWorld.y * spd;
         float nx = Math.max(TILE * 1.5f, Math.min((HUB_TILES - 1.5f) * TILE, hero.x + vx * dt));
         float ny = Math.max(TILE * 1.5f, Math.min((HUB_TILES - 1.5f) * TILE, hero.y + vy * dt));
         hero.x = nx;
         hero.y = ny;
 
         if (hud.aimDragging) {
-            hero.aimAngle = hud.manualAimAngle;
-        } else if (Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f) {
-            hero.aimAngle = (float) Math.atan2(hud.moveY, hud.moveX);
+            hero.aimAngle = hud.manualAimAngle - (float) Math.toRadians(world3d.camYawDeg);
+        } else if (moveWorld.len2() > 0.01f) {
+            hero.aimAngle = (float) Math.atan2(moveWorld.y, moveWorld.x);
         }
 
         if (hud.attackHeld && hero.basicAtkCooldown <= 0f) {
@@ -309,7 +334,11 @@ public class TownHubScreen extends ScreenAdapter {
             hud.setInteractPrompt(null);
         }
 
-        world3d.updateCamera25D(hero.x, hero.y, game.save.cameraZoom, game.save.cameraPitchDeg, 0f, 0f);
+        world3d.updateOrbitCamera(hero.x, hero.y, game.save.cameraZoom, game.save.cameraPitchDeg, world3d.camYawDeg, 0f, 0f, (wx, wy) -> {
+            int tx = (int) (wx / TILE);
+            int ty = (int) (wy / TILE);
+            return tx <= 0 || ty <= 0 || tx >= HUB_TILES - 1 || ty >= HUB_TILES - 1;
+        });
 
         GearItem wpnItem = hero.getActiveWeaponItem(game.save);
         WeaponArchetype wArch = hero.getActiveWeapon(game.save);
@@ -320,16 +349,16 @@ public class TownHubScreen extends ScreenAdapter {
             wpnItem != null ? wpnItem.rarity : null,
             game.save.equipped.get(GearSlot.SHIELD)
         );
-        boolean moving = Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f;
+        boolean moving = moveWorld.len2() > 0.01f;
         boolean flying = hero.stats.canFly || game.save.selectedRace == RaceType.ANGEL;
-        heroRig.updatePose(
+        heroRig.updatePoseWithAction(
             hero.x, hero.y, hero.aimAngle, 1.0f,
-            moving, hero.attackAnimTimer, hero.comboStep,
-            hero.blocking, hero.dashTimer > 0f, flying, hero.hitFlashTimer, animTime
+            moving, hero.activeAction, hero.attackAnimTimer, hero.activeActionDuration,
+            hero.comboStep, hero.blocking, hero.dashTimer > 0f, flying, hero.hitFlashTimer, animTime
         );
 
         world3d.configureFrameLights(
-            game.save.realTimeShadows, game.save.dynamicLights,
+            game.save.realTimeShadows, game.save.dynamicLights, game.save.nightVision,
             hero.x, hero.y, wArch.defaultElement, animTime
         );
 
@@ -345,24 +374,10 @@ public class TownHubScreen extends ScreenAdapter {
         Gdx.gl.glClearColor(clr.r, clr.g, clr.b, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
-        // 1440p sky backdrop behind 3D sanctuary walls
-        hud.stage.getViewport().apply();
-        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
-        SpriteBatch batch = game.batch;
-        batch.setProjectionMatrix(hud.stage.getCamera().combined);
-        batch.begin();
-        Texture bg = game.assets3d.getBackdrop(1);
-        if (bg != null) {
-            batch.setColor(0.70f, 0.78f, 0.92f, 1f);
-            batch.draw(bg, 0f, 0f, hud.stage.getViewport().getWorldWidth(), hud.stage.getViewport().getWorldHeight());
-            batch.setColor(Color.WHITE);
-        }
-        batch.end();
-
-        // 3D World Render Pass
-        Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+        // Full 3D World Render Pass with SkyDome Horizon
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
         world3d.modelBatch.begin(world3d.cam);
+        world3d.renderSkyDome();
         world3d.renderVisibleChunks(world3d.modelBatch, hero.x, hero.y, false);
         world3d.renderHubStation("FORGE", forgeX, forgeY, animTime);
         world3d.renderHubStation("ALTAR", altarX, altarY, animTime);
@@ -371,9 +386,12 @@ public class TownHubScreen extends ScreenAdapter {
         dummyRig.updateAndRender(world3d.modelBatch, world3d.env, dummyList.get(0), hero.x, hero.y, animTime);
         heroRig.render(world3d.modelBatch, world3d.env);
         world3d.renderPet3D(game.save.equippedPet, hero.petX, hero.petY, (float) Math.toDegrees(hero.aimAngle), animTime);
-        world3d.render3DVfx(fx.telegraphs, fx.projectiles, animTime);
+        world3d.render3DVfxAndSpells(fx.telegraphs, fx.projectiles, fx.vfx3d, fx.shards3d, animTime);
         world3d.modelBatch.end();
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+
+        SpriteBatch batch = game.batch;
+        hud.stage.getViewport().apply();
 
         // 1440p Projected Station Titles & Combat VFX
         batch.setProjectionMatrix(hud.stage.getCamera().combined);

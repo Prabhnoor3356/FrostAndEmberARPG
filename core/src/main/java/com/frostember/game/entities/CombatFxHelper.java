@@ -10,6 +10,7 @@ import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.frostember.game.FrostEmberGame;
 import com.frostember.game.assets.ProceduralAudio;
 import com.frostember.game.data.RaceSkillDef;
+import com.frostember.game.graphics3d.Hero3DRig;
 import com.frostember.game.graphics3d.World3DRenderer;
 import com.frostember.shared.model.*;
 
@@ -66,12 +67,70 @@ public class CombatFxHelper {
     public final List<GameEntities.TelegraphAoe> telegraphs = new ArrayList<>();
     public final List<GameEntities.ParticleFx> particles = new ArrayList<>();
     public final List<GameEntities.FloatingText> texts = new ArrayList<>();
+    public final List<GameEntities.Vfx3DEffect> vfx3d = new ArrayList<>();
+    public final List<GameEntities.Shard3DParticle> shards3d = new ArrayList<>();
+    public final List<GameEntities.AfterimageGhost> afterimages = new ArrayList<>();
 
     public float screenShakeTimer = 0f;
     public float screenShakeStrength = 0f;
 
     public CombatFxHelper(FrostEmberGame game) {
         this.game = game;
+    }
+
+    public void clearAll() {
+        projectiles.clear();
+        slashes.clear();
+        hdVfx.clear();
+        telegraphs.clear();
+        particles.clear();
+        texts.clear();
+        vfx3d.clear();
+        shards3d.clear();
+        afterimages.clear();
+    }
+
+    public void spawnVfx3D(
+        GameEntities.Vfx3DEffect.Kind kind,
+        float x, float y, float height3D,
+        float yawDeg, float pitchDeg,
+        float startScale, float endScale,
+        float duration, float spinSpeed,
+        int tintRgba, boolean dropFromSky
+    ) {
+        vfx3d.add(new GameEntities.Vfx3DEffect(
+            kind, x, y, height3D,
+            startScale, endScale, yawDeg, pitchDeg, spinSpeed,
+            duration, tintRgba, dropFromSky
+        ));
+    }
+
+    public void spawnShards3D(float x, float y, float startH, int count, float speed, int colorRgba, float size) {
+        int actual = game.save.highParticles ? count : Math.max(3, count / 2);
+        for (int i = 0; i < actual; i++) {
+            float a = rng.nextFloat() * 6.28318f;
+            float sp = speed * (0.45f + rng.nextFloat() * 0.75f);
+            float vy3D = 5.5f + rng.nextFloat() * 9.5f;
+            shards3d.add(new GameEntities.Shard3DParticle(
+                x, startH, y,
+                (float) Math.cos(a) * sp, vy3D, (float) Math.sin(a) * sp,
+                size * (0.75f + rng.nextFloat() * 0.55f),
+                0.48f + rng.nextFloat() * 0.35f, colorRgba
+            ));
+        }
+    }
+
+    public void spawnDashAfterimage(HeroController hero, float dur) {
+        afterimages.add(new GameEntities.AfterimageGhost(
+            hero.x, hero.y, (float) Math.toDegrees(hero.aimAngle), dur, game.save.selectedRace.colorRgba
+        ));
+        float deg = (float) Math.toDegrees(hero.aimAngle);
+        spawnVfx3D(
+            GameEntities.Vfx3DEffect.Kind.SLASH_CRESCENT,
+            hero.x, hero.y, 1.3f, deg + 180f, 8f,
+            0.7f, 1.85f, dur, 380f, game.save.selectedRace.colorRgba, false
+        );
+        spawnShards3D(hero.x, hero.y, 1.0f, 6, 160f, game.save.selectedRace.colorRgba, 0.48f);
     }
 
     public void addShake(float strength, float duration) {
@@ -161,6 +220,7 @@ public class CombatFxHelper {
         float deg = (float) Math.toDegrees(hero.aimAngle);
 
         if (wpn.isRangedIce()) {
+            hero.triggerAction(isFinisher ? HeroController.ActionAnimKind.STAFF_SUMMON : HeroController.ActionAnimKind.SLASH_0, isFinisher ? 0.36f : 0.24f);
             game.audio.play(ProceduralAudio.Sfx.ICE_CAST);
             game.hdAssets.playHdSfx(10 + step * 2, isFinisher ? 0.9f : 1.1f);
             float vel = 450f;
@@ -181,30 +241,55 @@ public class CombatFxHelper {
                     ElementType.ICE_MAGIC, true, isFinisher, isFinisher, true, crit
                 ));
             }
+            spawnVfx3D(
+                GameEntities.Vfx3DEffect.Kind.SLASH_CRESCENT,
+                hero.x + (float) Math.cos(hero.aimAngle) * 26f,
+                hero.y + (float) Math.sin(hero.aimAngle) * 26f,
+                1.5f, deg, 12f, 0.55f, isFinisher ? 1.55f : 1.1f, 0.26f, 240f, 0x4FE8FFFF, false
+            );
             if (isFinisher) {
                 spawnHdVfx(16, hero.x, hero.y, 120f, deg, 0.32f, 0x5CE1FFFF);
+                spawnVfx3D(GameEntities.Vfx3DEffect.Kind.ICE_ERUPTION, hero.x, hero.y, 0.1f, deg, 0f, 0.4f, 1.45f, 0.36f, 180f, 0x4FE8FFFF, false);
+                spawnShards3D(hero.x, hero.y, 1.2f, 8, 170f, 0x4FE8FFFF, 0.55f);
                 addShake(3.2f, 0.12f);
             }
         } else {
+            HeroController.ActionAnimKind actKind = isFinisher
+                ? HeroController.ActionAnimKind.LEAP_SLAM
+                : (step == 1 ? HeroController.ActionAnimKind.SLASH_1 : HeroController.ActionAnimKind.SLASH_0);
+            hero.triggerAction(actKind, isFinisher ? 0.42f : 0.24f);
             game.audio.play(el == ElementType.FIRE_MELEE ? ProceduralAudio.Sfx.FIRE_SLASH : ProceduralAudio.Sfx.SLASH);
             game.hdAssets.playHdSfx(isFinisher ? 7 : (el == ElementType.FIRE_MELEE ? 4 : 2), 1.0f);
             float arcRadius = wpn.baseRange * (isFinisher ? 1.28f : 1.0f);
             slashes.add(new GameEntities.SlashArcVfx(hero.x, hero.y, hero.aimAngle, arcRadius, 0.20f, el));
 
             int fxId = isFinisher ? (el == ElementType.FIRE_MELEE ? 25 : 22) : (el == ElementType.FIRE_MELEE ? 1 : 0);
+            float hitX = hero.x + (float) Math.cos(hero.aimAngle) * arcRadius * 0.45f;
+            float hitY = hero.y + (float) Math.sin(hero.aimAngle) * arcRadius * 0.45f;
             spawnHdVfx(
-                fxId,
-                hero.x + (float) Math.cos(hero.aimAngle) * arcRadius * 0.45f,
-                hero.y + (float) Math.sin(hero.aimAngle) * arcRadius * 0.45f,
+                fxId, hitX, hitY,
                 arcRadius * (isFinisher ? 2.1f : 1.6f),
                 deg + (step == 1 ? 180f : 0f),
                 0.30f, el.colorRgba
+            );
+            spawnVfx3D(
+                GameEntities.Vfx3DEffect.Kind.SLASH_CRESCENT,
+                hitX, hitY, 1.4f,
+                deg, step == 1 ? 165f : 14f,
+                0.85f, isFinisher ? 2.15f : 1.50f, 0.26f, step == 1 ? -460f : 460f, el.colorRgba, false
             );
 
             if (isFinisher) {
                 hero.hitStopTimer = 0.035f;
                 addShake(4.2f, 0.15f);
                 addFloatingText("FINISHER!", hero.x, hero.y + 38f, el.colorRgba, 1.05f);
+                spawnVfx3D(
+                    el == ElementType.FIRE_MELEE ? GameEntities.Vfx3DEffect.Kind.FIRE_PILLAR : GameEntities.Vfx3DEffect.Kind.DOME_BURST,
+                    hitX, hitY, 0.05f, deg, 0f, 0.6f, 2.2f, 0.38f, 240f, el.colorRgba, false
+                );
+                spawnShards3D(hitX, hitY, 0.8f, 12, 220f, el.colorRgba, 0.65f);
+            } else {
+                spawnShards3D(hitX, hitY, 1.1f, 5, 145f, el.colorRgba, 0.45f);
             }
 
             if (enemies != null && targetCb != null) {
@@ -297,6 +382,28 @@ public class CombatFxHelper {
 
         int vfxIdx = save.selectedRace.ordinal() * 4 + slot;
         float deg = (float) Math.toDegrees(hero.aimAngle);
+        boolean isDashMove = (save.selectedRace == RaceType.SHARK && slot == 1)
+            || (save.selectedRace == RaceType.VAMPIRE && slot == 0)
+            || (save.selectedRace == RaceType.RABBIT && slot == 0)
+            || (save.selectedRace == RaceType.WARRIOR && slot == 2)
+            || (save.selectedRace == RaceType.ANGEL && slot == 2);
+
+        HeroController.ActionAnimKind skillAct;
+        if (info.element == ElementType.SHIELD || (save.selectedRace == RaceType.SHARK && slot == 3) || (save.selectedRace == RaceType.ANGEL && slot == 3)) {
+            skillAct = HeroController.ActionAnimKind.SHIELD_BASH;
+        } else if (info.shortTag.equals("WHIRL") || info.shortTag.equals("NOVA") || slot == 2 || (save.selectedRace == RaceType.VAMPIRE && slot == 1)) {
+            skillAct = HeroController.ActionAnimKind.WHIRLWIND_SPIN;
+        } else if (isDashMove) {
+            skillAct = HeroController.ActionAnimKind.DASH_BLITZ;
+        } else if (info.element == ElementType.ICE_MAGIC || (save.selectedRace == RaceType.ANGEL && slot == 1)) {
+            skillAct = HeroController.ActionAnimKind.STAFF_SUMMON;
+        } else {
+            skillAct = HeroController.ActionAnimKind.LEAP_SLAM;
+        }
+        hero.triggerAction(skillAct, skillAct == HeroController.ActionAnimKind.WHIRLWIND_SPIN ? 0.56f : 0.46f);
+        if (isDashMove) {
+            spawnDashAfterimage(hero, 0.35f);
+        }
 
         if (info.element == ElementType.ICE_MAGIC && info.radiusOrRange >= 250f) {
             game.audio.play(ProceduralAudio.Sfx.ICE_CAST);
@@ -320,18 +427,27 @@ public class CombatFxHelper {
                 ));
             }
             spawnHdVfx(vfxIdx, hero.x, hero.y, 130f, deg, 0.36f, info.element.colorRgba);
+            spawnVfx3D(GameEntities.Vfx3DEffect.Kind.ICE_ERUPTION, hero.x, hero.y, 0.05f, deg, 0f, 0.8f, 2.3f, 0.48f, 260f, 0x4FE8FFFF, false);
+            spawnVfx3D(GameEntities.Vfx3DEffect.Kind.VORTEX_TORNADO, hero.x, hero.y, 0.05f, deg, 0f, 0.7f, 1.8f, 0.52f, 440f, 0x4FE8FFFF, false);
+            spawnShards3D(hero.x, hero.y, 1.2f, 12, 230f, 0x4FE8FFFF, 0.6f);
         } else {
             boolean radial = (slot >= 2 || info.shortTag.equals("WHIRL") || info.shortTag.equals("NOVA"));
             game.audio.play(info.element == ElementType.ICE_MAGIC ? ProceduralAudio.Sfx.SHATTER : ProceduralAudio.Sfx.FIRE_SLASH);
             game.hdAssets.playHdSfx(24 + vfxIdx, 1.0f);
             addShake(5f, 0.18f);
 
-            spawnHdVfx(
-                vfxIdx,
-                radial ? hero.x : hero.x + (float) Math.cos(hero.aimAngle) * info.radiusOrRange * 0.4f,
-                radial ? hero.y : hero.y + (float) Math.sin(hero.aimAngle) * info.radiusOrRange * 0.4f,
-                info.radiusOrRange * 2.1f, deg, 0.38f, info.element.colorRgba
-            );
+            float fxX = radial ? hero.x : hero.x + (float) Math.cos(hero.aimAngle) * info.radiusOrRange * 0.4f;
+            float fxY = radial ? hero.y : hero.y + (float) Math.sin(hero.aimAngle) * info.radiusOrRange * 0.4f;
+            spawnHdVfx(vfxIdx, fxX, fxY, info.radiusOrRange * 2.1f, deg, 0.38f, info.element.colorRgba);
+
+            GameEntities.Vfx3DEffect.Kind primaryKind = (skillAct == HeroController.ActionAnimKind.WHIRLWIND_SPIN)
+                ? GameEntities.Vfx3DEffect.Kind.VORTEX_TORNADO
+                : (info.element == ElementType.ICE_MAGIC ? GameEntities.Vfx3DEffect.Kind.ICE_ERUPTION
+                : (info.element == ElementType.FIRE_MELEE ? GameEntities.Vfx3DEffect.Kind.FIRE_PILLAR : GameEntities.Vfx3DEffect.Kind.DOME_BURST));
+            float endSc = Math.max(1.8f, info.radiusOrRange * Hero3DRig.WORLD_SCALE * 0.72f);
+            spawnVfx3D(primaryKind, fxX, fxY, 0.05f, deg, 0f, 0.7f, endSc, 0.50f, 360f, info.element.colorRgba, false);
+            spawnVfx3D(GameEntities.Vfx3DEffect.Kind.SLASH_CRESCENT, fxX, fxY, 1.3f, deg, 0f, 1.0f, endSc * 1.15f, 0.40f, 540f, info.element.colorRgba, false);
+            spawnShards3D(fxX, fxY, 1.0f, 16, 260f, info.element.colorRgba, 0.68f);
 
             if (enemies != null && targetCb != null) {
                 float cosA = (float) Math.cos(hero.aimAngle);
@@ -417,6 +533,21 @@ public class CombatFxHelper {
         addFloatingText(title, hero.x, hero.y + 46f, 0xFACC15FF, 1.55f);
         spawnHdVfx(24 + save.selectedRace.ordinal(), hero.x, hero.y, radius * 2.3f, 0f, 0.65f, el.colorRgba);
         spawnParticles(hero.x, hero.y, 32, el.colorRgba, 280f, 8f);
+
+        hero.triggerAction(HeroController.ActionAnimKind.ULTIMATE_ASCEND, 0.72f);
+        spawnVfx3D(GameEntities.Vfx3DEffect.Kind.DOME_BURST, hero.x, hero.y, 0.05f, 0f, 0f, 1.1f, 4.9f, 0.72f, 220f, el.colorRgba, false);
+        spawnVfx3D(GameEntities.Vfx3DEffect.Kind.VORTEX_TORNADO, hero.x, hero.y, 0.05f, 0f, 0f, 1.2f, 3.8f, 0.78f, 540f, 0xFACC15FF, false);
+        spawnVfx3D(
+            el == ElementType.ICE_MAGIC ? GameEntities.Vfx3DEffect.Kind.ICE_ERUPTION : GameEntities.Vfx3DEffect.Kind.FIRE_PILLAR,
+            hero.x, hero.y, 0.05f, 0f, 0f, 1.4f, 4.2f, 0.75f, 300f, el.colorRgba, false
+        );
+        for (int m = 0; m < 3; m++) {
+            float ma = hero.aimAngle + m * 2.094f;
+            float mx = hero.x + (float) Math.cos(ma) * 90f;
+            float my = hero.y + (float) Math.sin(ma) * 90f;
+            spawnVfx3D(GameEntities.Vfx3DEffect.Kind.METEOR_DROP, mx, my, 0.2f, 0f, 0f, 1.3f, 2.2f, 0.56f, 360f, el.colorRgba, true);
+        }
+        spawnShards3D(hero.x, hero.y, 1.8f, 28, 340f, el.colorRgba, 0.85f);
 
         float ultDmg = (el == ElementType.ICE_MAGIC ? hero.stats.magic : hero.getEffectiveAttack()) * 3.6f;
         if (enemies != null && targetCb != null) {
@@ -517,6 +648,37 @@ public class CombatFxHelper {
             t.y += t.vy * dt;
             t.life -= dt;
             if (t.life <= 0f) tit.remove();
+        }
+
+        Iterator<GameEntities.Vfx3DEffect> v3it = vfx3d.iterator();
+        while (v3it.hasNext()) {
+            GameEntities.Vfx3DEffect fx = v3it.next();
+            fx.elapsed += dt;
+            if (fx.elapsed >= fx.duration) v3it.remove();
+        }
+
+        Iterator<GameEntities.Shard3DParticle> shIt = shards3d.iterator();
+        while (shIt.hasNext()) {
+            GameEntities.Shard3DParticle sh = shIt.next();
+            sh.x += sh.vx * dt;
+            sh.y += sh.vy * dt;
+            sh.vy3D += -28f * dt;
+            sh.y3D += sh.vy3D * dt;
+            if (sh.y3D <= 0.16f && sh.vy3D < 0f) {
+                sh.y3D = 0.16f;
+                sh.vy3D = -sh.vy3D * 0.42f;
+                sh.vx *= 0.74f;
+                sh.vy *= 0.74f;
+            }
+            sh.life -= dt;
+            if (sh.life <= 0f) shIt.remove();
+        }
+
+        Iterator<GameEntities.AfterimageGhost> agIt = afterimages.iterator();
+        while (agIt.hasNext()) {
+            GameEntities.AfterimageGhost ag = agIt.next();
+            ag.life -= dt;
+            if (ag.life <= 0f) agIt.remove();
         }
     }
 
