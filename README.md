@@ -1,20 +1,16 @@
-# Frost & Ember: Prequel Arena v2.0
+# Frost & Ember: 3D Arena v2.0
 
-Native Android Action RPG built with **libGDX** (OpenGL ES) + a dedicated Java **Multiplayer Arena Server** (`shared`, `core`, `android`, `server`).
+Native Android 2.5D/3D Action RPG built with **libGDX** (OpenGL ES 3D `ModelBatch`, `PerspectiveCamera`, real-time shadow mapping, dynamic `PointLight`s) + a dedicated Java **Multiplayer Arena Server** (`shared`, `core`, `android`, `server`).
 
-## What's New in v2.0
-- **1,186 UHD Assets (`234 MB` Signed APK)**:
-  - `768×768` UHD Race, 12-Boss, and Companion Pet Portraits
-  - `384×384` / `512×512` 8-frame animated Race sprites, 12 unique Story Bosses, 8 enemy archetypes, 128 weapon/shield variants, 160 armor/trinket/gear visuals, and 32 8-frame skill/ultimate VFX
-  - `8` streamed 44.1 kHz stereo WAV soundtracks + `64` stereo combat SFX
-  - Bounded LRU GPU texture streaming (`HdAssetRegistry`) for smooth 60fps performance without OOM
-- **3-Hit Combo Finishers & Race Awakening Ultimates**: Build Awakening Gauge (`0–100%`) to unleash *Abyssal Maelstrom*, *Inferno Cataclysm*, *Absolute Permafrost*, *Blood Eclipse*, *Phantom Blitz*, or *Seraphic Judgment*.
-- **6 Companion Pets & Blacksmith Enchanting**: Unlock and battle alongside *Frost Wisp*, *Ember Imp*, *Mini Shark*, *Blood Bat*, *Star Bunny*, or *Mini Cherub*, and enchant weapons with *Frostbite*, *Hellfire*, *Vampiric*, *Tempest*, *Fortress*, or *Arcane*.
-- **New Modes**: **Boss Rush** (all 12 unique bosses back-to-back) & **Endless Abyss** alongside the **12-Level Story Campaign** and **Online 30s-Drop PvP Arena** (now with killstreak announcements!).
-- **Android Crash Diagnostics & Font Fix**: Internal `assets/fonts/` font loading (`Gdx.files.internal`), `extractNativeLibs="true"`, `largeHeap="true"`, and on-screen fatal error reporter in `AndroidLauncher`.
+## What's New in v2.0 (Build 202 — 1440p / 3D Overhaul)
+- **Full 2.5D/3D Real-Time Rendering & 1440p Assets (`1.54 GB` Signed APK, 962 Assets)**:
+  - **68 Sculpted & Articulated 3D `.f3d` Models**: Multi-part rigged 3D characters for all **6 Races** (Shark dorsal fin, Warrior horns, Mage crystal wizard hat, Vampire winged collar, Rabbit articulated ears, Angel halo & flapping feathered wings), **15 Non-Gun Weapons & Shields** held directly in hand sockets, **8 Enemy Archetypes**, **12 Towering Story Bosses**, **6 Companion Pets**, plus sculpted 3D dungeon walls, fluted pillars, beveled floor slabs, floor spikes, chests, fountains, shrines, forge, and spinning portal rings.
+  - **2048×2048 & 1024×1024 PBR Material Maps**: Diffuse, Specular, and Emissive maps with mipmapping + 2x MSAA hardware anti-aliasing, real-time `DirectionalShadowLight` shadows, and 6 dynamic `PointLight`s per frame.
+  - **Native 1440p FreeType Fonts & Ray-Marched Artwork**: Crisp FreeType TrueType-rasterized `.fnt` atlases (`ui_large`, `ui_med`, `ui_small`), `2560×1440` studio biome backdrops, `1440×1440` ray-marched hero/boss/pet portraits, `512×512` VFX bursts & gear icons, and `8` stereo 44.1 kHz WAV soundtracks + `64` stereo SFX.
+- **All Core Systems Preserved**: 6 Races, strictly zero guns, Ice-only magic & Physical/Fire melee, 8 Equipment Slots with Set Bonuses & Blue Gems, 3-Hit Combo Finishers & Race Awakening Ultimates, 12-Level Story Campaign, Boss Rush, Endless Abyss, Online Multiplayer PvP with 30s random drops, and Full Graphics/Camera/Audio Settings.
 
 ## Build & Run
-- **Generate UHD Assets & Build Signed APK + Server JAR**:
+- **Generate 3D/1440p Assets & Build Signed APK + Server JAR**:
   ```bash
   ./scripts/build_apk.sh
   ```

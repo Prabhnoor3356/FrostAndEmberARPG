@@ -20,10 +20,10 @@ echo "[1/7] Generating launcher icon & extracting libGDX native .so libraries...
 python3 "$ROOT/scripts/package_aligned_apk.py" icon "$ROOT/android/res/drawable/ic_launcher.png"
 mkdir -p "$ROOT/android/assets/fonts"
 unzip -o -j "$GDX_JAR" com/badlogic/gdx/utils/lsans-15.fnt com/badlogic/gdx/utils/lsans-15.png -d "$ROOT/android/assets/fonts" >/dev/null
-if [ ! -f "$ROOT/android/assets/audio/bgm_menu.wav" ]; then
-  echo "Generating 1,184+ UHD assets via C generator..."
-  clang -O3 "$ROOT/scripts/generate_uhd_assets.c" -lz -lm -o "$BUILD/gen_uhd_assets"
-  "$BUILD/gen_uhd_assets" "$ROOT/android/assets"
+if [ ! -f "$ROOT/android/assets/models/races/race_0.f3d" ]; then
+  echo "Generating 3D .f3d models, 1440p backdrops/portraits, 2048p PBR maps & FreeType fonts..."
+  clang -O3 -I/data/data/ai.antigem/files/usr/include/freetype2 "$ROOT/scripts/generate_3d_1440p_assets.c" -lfreetype -lz -lm -lpthread -o "$BUILD/gen_3d_assets"
+  "$BUILD/gen_3d_assets" "$ROOT/android/assets"
 fi
 unzip -o -j "$DEPS/gdx-natives-arm64.jar" "*.so" -d "$BUILD/lib/arm64-v8a" >/dev/null
 unzip -o -j "$DEPS/gdx-natives-armv7.jar" "*.so" -d "$BUILD/lib/armeabi-v7a" >/dev/null
@@ -62,7 +62,7 @@ d8 --release --min-api 24 --lib "$ANDROID_JAR" \
   "$GDX_JNIGEN_JAR" \
   "$GDX_ANDROID_JAR"
 
-echo "[6/7] Packaging 200MB+ 16KB-aligned APK with UHD assets & audio..."
+echo "[6/7] Packaging 1GB+ 16KB-aligned 3D/1440p APK..."
 python3 "$ROOT/scripts/package_aligned_apk.py" pack \
   "$BUILD/resources.ap_" \
   "$BUILD/dex/classes.dex" \
@@ -82,16 +82,31 @@ if [ ! -f "$KEYSTORE" ]; then
     -dname "CN=Android Debug,O=Android,C=US"
 fi
 
-apksigner sign \
-  --ks "$KEYSTORE" \
-  --ks-pass pass:android \
-  --key-pass pass:android \
-  --ks-key-alias androiddebugkey \
-  --v1-signing-enabled true \
-  --v2-signing-enabled true \
-  --v3-signing-enabled true \
-  --out "$ROOT/out/FrostAndEmberARPG-debug.apk" \
-  "$BUILD/unsigned.apk"
-
-apksigner verify --verbose "$ROOT/out/FrostAndEmberARPG-debug.apk"
+APKSIGNER_JAR="/data/data/ai.antigem/files/usr/share/java/apksigner.jar"
+if [ -f "$APKSIGNER_JAR" ]; then
+  java -Xmx1024m -jar "$APKSIGNER_JAR" sign \
+    --ks "$KEYSTORE" \
+    --ks-pass pass:android \
+    --key-pass pass:android \
+    --ks-key-alias androiddebugkey \
+    --v1-signing-enabled true \
+    --v2-signing-enabled true \
+    --v3-signing-enabled true \
+    --out "$ROOT/out/FrostAndEmberARPG-debug.apk" \
+    "$BUILD/unsigned.apk"
+  java -Xmx768m -jar "$APKSIGNER_JAR" verify --verbose "$ROOT/out/FrostAndEmberARPG-debug.apk"
+else
+  apksigner sign \
+    --ks "$KEYSTORE" \
+    --ks-pass pass:android \
+    --key-pass pass:android \
+    --ks-key-alias androiddebugkey \
+    --v1-signing-enabled true \
+    --v2-signing-enabled true \
+    --v3-signing-enabled true \
+    --out "$ROOT/out/FrostAndEmberARPG-debug.apk" \
+    "$BUILD/unsigned.apk"
+  apksigner verify --verbose "$ROOT/out/FrostAndEmberARPG-debug.apk"
+fi
+rm -f "$BUILD/unsigned.apk"
 ls -lh "$ROOT/out/FrostAndEmberARPG-debug.apk" "$ROOT/out/frost-ember-server.jar"

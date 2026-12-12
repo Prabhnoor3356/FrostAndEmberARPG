@@ -4,19 +4,21 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.ScreenAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.ui.*;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.frostember.game.FrostEmberGame;
 import com.frostember.game.assets.ProceduralAudio;
 import com.frostember.game.data.StoryCampaignData;
 import com.frostember.game.entities.CombatFxHelper;
 import com.frostember.game.entities.GameEntities;
 import com.frostember.game.entities.HeroController;
+import com.frostember.game.graphics3d.EnemyBoss3DRig;
+import com.frostember.game.graphics3d.Hero3DRig;
+import com.frostember.game.graphics3d.World3DRenderer;
 import com.frostember.game.ui.HeroInspectModal;
 import com.frostember.game.ui.UiHelper;
 import com.frostember.game.ui.VirtualControlsHud;
@@ -25,8 +27,10 @@ import com.frostember.shared.model.*;
 import com.frostember.shared.net.Protocol;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -44,8 +48,10 @@ public class DungeonScreen extends ScreenAdapter {
     private final GameMode mode;
     private final StoryCampaignData.LevelConfig levelCfg;
     private final DungeonMap map;
-    private final OrthographicCamera worldCam;
-    private final ExtendViewport worldViewport;
+    private final World3DRenderer world3d;
+    private final Hero3DRig heroRig;
+    private final Map<GameEntities.EnemyEntity, EnemyBoss3DRig> enemyRigs = new HashMap<>();
+    private final Vector2 tmpProj = new Vector2();
     private final HeroController hero;
     private final CombatFxHelper fx;
     private final VirtualControlsHud hud;
@@ -81,8 +87,19 @@ public class DungeonScreen extends ScreenAdapter {
         this.currentBossId = levelNumber;
         this.levelCfg = StoryCampaignData.getLevel(levelNumber);
         this.map = new DungeonMap(mode == GameMode.STORY ? levelNumber : 1, System.nanoTime());
-        this.worldCam = new OrthographicCamera();
-        this.worldViewport = new ExtendViewport(960f / game.save.cameraZoom, 560f / game.save.cameraZoom, worldCam);
+        this.world3d = new World3DRenderer(game.assets3d);
+        int bIdx = levelCfg.biome.ordinal();
+        this.world3d.setBiomeAtmosphere(bIdx);
+        this.world3d.buildMapChunks(map.width, map.height, bIdx, (tx, ty) -> {
+            int t = map.tiles[ty][tx];
+            if (t == DungeonMap.VOID) return 0;
+            if (t == DungeonMap.WALL) return 2;
+            if (t == DungeonMap.PILLAR) return 3;
+            if (t == DungeonMap.ICE_PATCH) return 4;
+            if (t == DungeonMap.HAZARD_SPIKE) return 5;
+            return 1;
+        });
+        this.heroRig = new Hero3DRig(game.assets3d);
         this.hero = new HeroController(game.save);
         this.hero.x = map.startRoom.centerWorldX();
         this.hero.y = map.startRoom.centerWorldY();
@@ -417,13 +434,10 @@ public class DungeonScreen extends ScreenAdapter {
             hud.stage.act(dt);
         }
 
-        Gdx.gl.glClearColor(
-            ((levelCfg.biome.bgColor >> 24) & 0xFF) / 255f,
-            ((levelCfg.biome.bgColor >> 16) & 0xFF) / 255f,
-            ((levelCfg.biome.bgColor >> 8) & 0xFF) / 255f,
-            1f
-        );
-        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        Color clr = world3d.getClearColor();
+        Gdx.gl.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
+        Gdx.gl.glClearColor(clr.r, clr.g, clr.b, 1f);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
         renderWorld();
         hud.render();
@@ -549,8 +563,7 @@ public class DungeonScreen extends ScreenAdapter {
 
         float sx = fx.screenShakeTimer > 0f ? (rng.nextFloat() - 0.5f) * fx.screenShakeStrength * 2f : 0f;
         float sy = fx.screenShakeTimer > 0f ? (rng.nextFloat() - 0.5f) * fx.screenShakeStrength * 2f : 0f;
-        worldCam.position.set(hero.x + sx, hero.y + sy, 0f);
-        worldCam.update();
+        world3d.updateCamera25D(hero.x, hero.y, game.save.cameraZoom, game.save.cameraPitchDeg, sx, sy);
     }
 
     private boolean hasAliveEnemies() {
@@ -564,7 +577,11 @@ public class DungeonScreen extends ScreenAdapter {
         Iterator<GameEntities.EnemyEntity> it = enemies.iterator();
         while (it.hasNext()) {
             GameEntities.EnemyEntity en = it.next();
-            if (!en.alive) { it.remove(); continue; }
+            if (!en.alive) {
+                enemyRigs.remove(en);
+                it.remove();
+                continue;
+            }
 
             if (en.hitFlashTimer > 0f) en.hitFlashTimer -= dt;
             if (en.chillTimer > 0f) en.chillTimer -= dt;
@@ -789,104 +806,117 @@ public class DungeonScreen extends ScreenAdapter {
         hud.setInteractPrompt(prompt);
     }
 
+    private EnemyBoss3DRig getOrCreateEnemyRig(GameEntities.EnemyEntity en) {
+        EnemyBoss3DRig rig = enemyRigs.get(en);
+        if (rig == null) {
+            if (en.kind == GameEntities.EnemyKind.BOSS) {
+                rig = EnemyBoss3DRig.createBoss(game.assets3d, currentBossId);
+            } else {
+                int visIdx = en.kind.ordinal() + (levelCfg.biome.ordinal() % 2) * 4;
+                rig = EnemyBoss3DRig.createEnemy(game.assets3d, visIdx);
+            }
+            enemyRigs.put(en, rig);
+        }
+        return rig;
+    }
+
     private void renderWorld() {
-        SpriteBatch batch = game.batch;
-        batch.setProjectionMatrix(worldCam.combined);
-        batch.begin();
-
-        int minTx = Math.max(0, (int) ((worldCam.position.x - worldViewport.getWorldWidth() * 0.6f) / TILE));
-        int maxTx = Math.min(map.width - 1, (int) ((worldCam.position.x + worldViewport.getWorldWidth() * 0.6f) / TILE) + 1);
-        int minTy = Math.max(0, (int) ((worldCam.position.y - worldViewport.getWorldHeight() * 0.6f) / TILE));
-        int maxTy = Math.min(map.height - 1, (int) ((worldCam.position.y + worldViewport.getWorldHeight() * 0.6f) / TILE) + 1);
-
-        int biomeOffset = levelCfg.biome.ordinal() * 12;
-        Color floorCol = new Color(levelCfg.biome.floorColor);
-        Color wallCol = new Color(levelCfg.biome.wallColor);
-
-        for (int ty = minTy; ty <= maxTy; ty++) {
-            for (int tx = minTx; tx <= maxTx; tx++) {
-                int t = map.tiles[ty][tx];
-                if (t == DungeonMap.VOID) continue;
-                float wx = tx * TILE, wy = ty * TILE;
-                if (t == DungeonMap.WALL) {
-                    batch.setColor(wallCol);
-                    batch.draw(game.hdAssets.getTile(biomeOffset + 4), wx, wy, TILE, TILE);
-                } else {
-                    batch.setColor(floorCol);
-                    batch.draw(game.hdAssets.getTile(biomeOffset + ((tx + ty) % 3)), wx, wy, TILE, TILE);
-                    batch.setColor(Color.WHITE);
-                    if (t == DungeonMap.PILLAR) batch.draw(game.sprites.tilePillar, wx, wy, TILE, TILE);
-                    else if (t == DungeonMap.ICE_PATCH) batch.draw(game.sprites.tileIce, wx, wy, TILE, TILE);
-                    else if (t == DungeonMap.HAZARD_SPIKE) batch.draw(game.sprites.tileSpike, wx, wy, TILE, TILE);
-                }
-            }
-        }
-        batch.setColor(Color.WHITE);
-
-        for (GameEntities.ShrineEntity sh : shrines) {
-            TextureRegion reg = sh.kind == GameEntities.ShrineEntity.Kind.EXIT_PORTAL ? game.sprites.portalTex
-                : (sh.kind == GameEntities.ShrineEntity.Kind.TREASURE_CHEST ? (sh.used ? game.sprites.chestOpen : game.sprites.chestClosed)
-                : (sh.kind == GameEntities.ShrineEntity.Kind.HEAL_FOUNTAIN ? game.sprites.shrineHeal : game.sprites.shrineFrost));
-            batch.setColor(sh.used && sh.kind != GameEntities.ShrineEntity.Kind.TREASURE_CHEST ? Color.GRAY : Color.WHITE);
-            float sz = sh.kind == GameEntities.ShrineEntity.Kind.EXIT_PORTAL ? 64f : 44f;
-            batch.draw(reg, sh.x - sz * 0.5f, sh.y - sz * 0.5f, sz, sz);
-        }
-
-        for (GameEntities.FloorLootEntity fl : floorLoot) {
-            float bob = (float) Math.sin(fl.bobTime * 5f) * 4f;
-            if (fl.blueGems > 0) {
-                batch.setColor(Color.WHITE);
-                batch.draw(game.sprites.blueGem, fl.x - 12f, fl.y - 12f + bob, 24f, 24f);
-            } else if (fl.item != null) {
-                Color rc = new Color(fl.item.rarity.colorRgba);
-                rc.a = 0.45f;
-                batch.setColor(rc);
-                batch.draw(game.sprites.circleGlow, fl.x - 24f, fl.y - 24f, 48f, 48f);
-                batch.setColor(Color.WHITE);
-                batch.draw(game.hdAssets.getGearTexture(fl.item), fl.x - 20f, fl.y - 20f + bob, 40f, 40f);
-            }
-        }
-
-        int frame = ((int) (animTime * 9f)) % 8;
-        for (GameEntities.EnemyEntity en : enemies) {
-            if (!en.alive) continue;
-            boolean isBoss = en.kind == GameEntities.EnemyKind.BOSS;
-            float sz = isBoss ? 86f : 48f;
-            batch.setColor(0f, 0f, 0f, 0.45f);
-            batch.draw(game.sprites.circleGlow, en.x - sz * 0.4f, en.y - sz * 0.4f, sz * 0.8f, 16f);
-
-            if (en.hitFlashTimer > 0f) batch.setColor(Color.RED);
-            else if (en.freezeTimer > 0f) batch.setColor(0.35f, 0.90f, 1f, 1f);
-            else if (en.chillTimer > 0f) batch.setColor(0.65f, 0.88f, 1f, 1f);
-            else if (en.burnTimer > 0f) batch.setColor(1f, 0.65f, 0.45f, 1f);
-            else batch.setColor(Color.WHITE);
-
-            TextureRegion reg = isBoss
-                ? game.hdAssets.getBossFrame(currentBossId, frame)
-                : game.hdAssets.getEnemyFrame(en.kind.ordinal() + (levelCfg.biome.ordinal() % 2) * 4, frame);
-            batch.draw(reg, en.x - sz * 0.5f, en.y - sz * 0.42f, sz, sz);
-
-            float hpW = isBoss ? 96f : 40f;
-            float hpPct = Math.max(0f, en.hp / en.maxHp);
-            batch.setColor(0.1f, 0.1f, 0.14f, 0.85f);
-            batch.draw(game.sprites.whitePixel, en.x - hpW * 0.5f, en.y + sz * 0.52f, hpW, 6f);
-            batch.setColor(isBoss ? new Color(0xFB7185FF) : Color.RED);
-            batch.draw(game.sprites.whitePixel, en.x - hpW * 0.5f, en.y + sz * 0.52f, hpW * hpPct, 6f);
-        }
-
         GearItem wpnItem = hero.getActiveWeaponItem(game.save);
+        WeaponArchetype wArch = hero.getActiveWeapon(game.save);
+        int wVar = wpnItem != null ? wpnItem.visualVariant : 0;
+        int armorTier = game.save.getEquippedPower() >= 480 ? 2 : (game.save.getEquippedPower() >= 240 ? 1 : 0);
+        heroRig.syncEquipment(
+            game.save.selectedRace, armorTier, wArch, wVar,
+            wpnItem != null ? wpnItem.rarity : null,
+            game.save.equipped.get(GearSlot.SHIELD)
+        );
         boolean moving = Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f;
-        CombatFxHelper.drawHeroSpriteHd(
-            batch, game, hero.x, hero.y, hero.aimAngle,
-            game.save.selectedRace, hero.getActiveWeapon(game.save),
-            wpnItem != null ? wpnItem.visualVariant : 0,
-            moving, hero.attackAnimTimer > 0f,
+        heroRig.updatePose(
+            hero.x, hero.y, hero.aimAngle, 1.0f,
+            moving, hero.attackAnimTimer, hero.comboStep,
             hero.blocking, hero.dashTimer > 0f, hero.stats.canFly,
             hero.hitFlashTimer, animTime
         );
-        CombatFxHelper.drawPetCompanion(batch, game, hero, game.save, animTime);
 
-        fx.renderWorldVfx(batch);
+        world3d.configureFrameLights(
+            game.save.realTimeShadows, game.save.dynamicLights,
+            hero.x, hero.y, wArch.defaultElement, animTime
+        );
+
+        // 1. Real-Time Shadow Map Pass
+        if (world3d.beginShadowPass()) {
+            world3d.renderVisibleChunks(world3d.shadowBatch, hero.x, hero.y, true);
+            heroRig.render(world3d.shadowBatch, world3d.env);
+            for (GameEntities.EnemyEntity en : enemies) {
+                if (en.alive) {
+                    getOrCreateEnemyRig(en).updateAndRender(world3d.shadowBatch, world3d.env, en, hero.x, hero.y, animTime);
+                }
+            }
+            world3d.endShadowPass();
+        }
+
+        Color clr = world3d.getClearColor();
+        Gdx.gl.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
+        Gdx.gl.glClearColor(clr.r, clr.g, clr.b, 1f);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+
+        // 2. 1440p Biome Atmosphere Backdrop
+        hud.stage.getViewport().apply();
+        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+        SpriteBatch batch = game.batch;
+        batch.setProjectionMatrix(hud.stage.getCamera().combined);
+        batch.begin();
+        Texture bg = game.assets3d.getBackdrop(2 + levelCfg.biome.ordinal());
+        if (bg != null) {
+            batch.setColor(0.68f, 0.76f, 0.90f, 1f);
+            batch.draw(bg, 0f, 0f, hud.stage.getViewport().getWorldWidth(), hud.stage.getViewport().getWorldHeight());
+            batch.setColor(Color.WHITE);
+        }
+        batch.end();
+
+        // 3. Full 3D Scene Pass (Dungeon Chunks + Shrines + Loot + Enemies + Boss + Hero + Pet + 3D VFX)
+        Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
+        world3d.modelBatch.begin(world3d.cam);
+        world3d.renderVisibleChunks(world3d.modelBatch, hero.x, hero.y, false);
+        for (GameEntities.ShrineEntity sh : shrines) {
+            world3d.renderShrine(sh, animTime);
+        }
+        for (GameEntities.FloorLootEntity fl : floorLoot) {
+            world3d.renderFloorLoot3D(fl.x, fl.y, fl.item, fl.blueGems, fl.bobTime, animTime);
+        }
+        for (GameEntities.EnemyEntity en : enemies) {
+            if (en.alive) {
+                getOrCreateEnemyRig(en).updateAndRender(world3d.modelBatch, world3d.env, en, hero.x, hero.y, animTime);
+            }
+        }
+        heroRig.render(world3d.modelBatch, world3d.env);
+        world3d.renderPet3D(game.save.equippedPet, hero.petX, hero.petY, (float) Math.toDegrees(hero.aimAngle), animTime);
+        world3d.render3DVfx(fx.telegraphs, fx.projectiles, animTime);
+        world3d.modelBatch.end();
+        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+
+        // 4. 1440p Projected Overhead Enemy/Boss HP Bars, Additive Spell Bursts & Floating Damage Numbers
+        batch.setProjectionMatrix(hud.stage.getCamera().combined);
+        batch.begin();
+        for (GameEntities.EnemyEntity en : enemies) {
+            if (!en.alive) continue;
+            boolean isBoss = en.kind == GameEntities.EnemyKind.BOSS;
+            world3d.projectToStage(en.x, isBoss ? 6.8f : 3.6f, en.y, hud.stage, tmpProj);
+            if (tmpProj.x < -200f) continue;
+            float hpW = isBoss ? 140f : 56f;
+            float hpH = isBoss ? 10f : 6f;
+            float hpPct = Math.max(0f, en.hp / Math.max(1f, en.maxHp));
+            batch.setColor(0.08f, 0.08f, 0.14f, 0.88f);
+            batch.draw(game.sprites.whitePixel, tmpProj.x - hpW * 0.5f - 1f, tmpProj.y - 1f, hpW + 2f, hpH + 2f);
+            batch.setColor(isBoss ? new Color(0xFB7185FF) : Color.RED);
+            batch.draw(game.sprites.whitePixel, tmpProj.x - hpW * 0.5f, tmpProj.y, hpW * hpPct, hpH);
+            if (isBoss) {
+                game.ui.fontSmall.setColor(new Color(0xFACC15FF));
+                game.ui.fontSmall.draw(batch, en.name, tmpProj.x - en.name.length() * 4.5f, tmpProj.y + 28f);
+            }
+        }
+        fx.renderProjectedVfxAndTexts(batch, hud.stage, world3d, game.save.cameraZoom);
         batch.end();
     }
 
@@ -1019,12 +1049,15 @@ public class DungeonScreen extends ScreenAdapter {
 
     @Override
     public void resize(int w, int h) {
-        worldViewport.update(w, h);
+        world3d.resize(w, h);
         hud.resize(w, h);
     }
 
     @Override
     public void dispose() {
+        enemyRigs.clear();
         hud.dispose();
+        world3d.dispose();
+        game.assets3d.clearTextureCache();
     }
 }

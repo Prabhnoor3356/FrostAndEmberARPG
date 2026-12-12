@@ -7,6 +7,7 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.frostember.game.assets.HdAssetRegistry;
 import com.frostember.game.assets.PixelSpriteGenerator;
 import com.frostember.game.assets.ProceduralAudio;
+import com.frostember.game.graphics3d.Assets3DRegistry;
 import com.frostember.game.screens.MainMenuScreen;
 import com.frostember.game.ui.UiHelper;
 import com.frostember.shared.model.GearGenerator;
@@ -35,6 +36,7 @@ public class FrostEmberGame extends Game {
     public SpriteBatch batch;
     public PixelSpriteGenerator sprites;
     public HdAssetRegistry hdAssets;
+    public Assets3DRegistry assets3d;
     public ProceduralAudio audio;
     public UiHelper ui;
     public SaveData save;
@@ -51,6 +53,7 @@ public class FrostEmberGame extends Game {
             batch = new SpriteBatch();
             sprites = new PixelSpriteGenerator();
             hdAssets = new HdAssetRegistry(sprites);
+            assets3d = new Assets3DRegistry();
             audio = new ProceduralAudio();
             ui = new UiHelper();
             loadProgress();
@@ -147,6 +150,7 @@ public class FrostEmberGame extends Game {
         if (getScreen() != null) getScreen().dispose();
         if (ui != null) ui.dispose();
         if (audio != null) audio.dispose();
+        if (assets3d != null) assets3d.dispose();
         if (hdAssets != null) hdAssets.dispose();
         if (sprites != null) sprites.dispose();
         if (batch != null) batch.dispose();

@@ -30,21 +30,21 @@ public class UiHelper implements Disposable {
     public UiHelper() {
         skin = new Skin();
 
-        fontSmall = createCrispFont(1.35f);
-        fontMed = createCrispFont(1.75f);
-        fontLarge = createCrispFont(2.60f);
+        fontSmall = createHiDpiFont("fonts/ui_small.fnt", "fonts/ui_small.png", 0.54f, 1.35f);
+        fontMed = createHiDpiFont("fonts/ui_med.fnt", "fonts/ui_med.png", 0.54f, 1.75f);
+        fontLarge = createHiDpiFont("fonts/ui_large.fnt", "fonts/ui_large.png", 0.50f, 2.60f);
 
         skin.add("font-small", fontSmall, BitmapFont.class);
         skin.add("font-med", fontMed, BitmapFont.class);
         skin.add("font-large", fontLarge, BitmapFont.class);
 
-        NinePatchDrawable darkPanel = makeNinePatch(0x0E1626EB, 0x334155FF, 2);
-        NinePatchDrawable frostPanel = makeNinePatch(0x0F1C2EF2, 0x38BDF8FF, 2);
-        NinePatchDrawable goldPanel = makeNinePatch(0x1C1917F2, 0xF59E0BFF, 2);
+        NinePatchDrawable darkPanel = makeNinePatch(0x0B1322DE, 0x3B4E6BFF, 4);
+        NinePatchDrawable frostPanel = makeNinePatch(0x0C1A2CE6, 0x38BDF8FF, 4);
+        NinePatchDrawable goldPanel = makeNinePatch(0x1C1712E6, 0xF59E0BFF, 4);
 
-        NinePatchDrawable btnUp = makeNinePatch(0x1E293BFF, 0x475569FF, 2);
-        NinePatchDrawable btnDown = makeNinePatch(0x334155FF, 0x38BDF8FF, 2);
-        NinePatchDrawable btnChecked = makeNinePatch(0x0C4A6EFF, 0x38BDF8FF, 2);
+        NinePatchDrawable btnUp = makeNinePatch(0x192538F0, 0x64748BFF, 4);
+        NinePatchDrawable btnDown = makeNinePatch(0x2A3D58F5, 0x38BDF8FF, 4);
+        NinePatchDrawable btnChecked = makeNinePatch(0x0A4266F5, 0x7DD3FCFF, 4);
 
         TextureRegionDrawable scrollBg = makeSolidDrawable(0x0B1120DD);
         TextureRegionDrawable scrollKnob = makeSolidDrawable(0x38BDF8CC);
@@ -121,32 +121,45 @@ public class UiHelper implements Disposable {
         skin.add("default", tf);
     }
 
-    private BitmapFont createCrispFont(float scale) {
-        FileHandle fnt = Gdx.files.internal("fonts/lsans-15.fnt");
-        FileHandle png = Gdx.files.internal("fonts/lsans-15.png");
-        BitmapFont f = (fnt.exists() && png.exists())
-            ? new BitmapFont(fnt, png, false)
+    private BitmapFont createHiDpiFont(String fntRel, String pngRel, float hiDpiScale, float legacyScale) {
+        FileHandle fnt = Gdx.files.internal(fntRel);
+        FileHandle png = Gdx.files.internal(pngRel);
+        if (fnt.exists() && png.exists()) {
+            Texture tex = new Texture(png, true);
+            tex.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+            ownedTextures.add(tex);
+            BitmapFont f = new BitmapFont(fnt, new TextureRegion(tex), false);
+            f.getData().setScale(hiDpiScale);
+            return f;
+        }
+        FileHandle lfnt = Gdx.files.internal("fonts/lsans-15.fnt");
+        FileHandle lpng = Gdx.files.internal("fonts/lsans-15.png");
+        BitmapFont f = (lfnt.exists() && lpng.exists())
+            ? new BitmapFont(lfnt, lpng, false)
             : new BitmapFont();
         f.getRegion().getTexture().setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        f.getData().setScale(scale);
+        f.getData().setScale(legacyScale);
         return f;
     }
 
     private NinePatchDrawable makeNinePatch(int fillRgba, int borderRgba, int borderPx) {
-        int s = 18;
+        int s = 72;
         Pixmap pm = new Pixmap(s, s, Pixmap.Format.RGBA8888);
         pm.setColor(borderRgba);
         pm.fill();
         pm.setColor(fillRgba);
         pm.fillRectangle(borderPx, borderPx, s - borderPx * 2, s - borderPx * 2);
-        // Subtle inner top bevel highlight
-        pm.setColor(1f, 1f, 1f, 0.08f);
-        pm.fillRectangle(borderPx, borderPx, s - borderPx * 2, 2);
+        // Subtle metallic glass top highlight & recessed bottom shadow bevel
+        pm.setColor(1f, 1f, 1f, 0.14f);
+        pm.fillRectangle(borderPx, borderPx, s - borderPx * 2, 4);
+        pm.setColor(0f, 0f, 0f, 0.22f);
+        pm.fillRectangle(borderPx, s - borderPx - 4, s - borderPx * 2, 4);
 
         Texture tex = new Texture(pm);
+        tex.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         pm.dispose();
         ownedTextures.add(tex);
-        NinePatch np = new NinePatch(new TextureRegion(tex), 5, 5, 5, 5);
+        NinePatch np = new NinePatch(new TextureRegion(tex), 18, 18, 18, 18);
         return new NinePatchDrawable(np);
     }
 

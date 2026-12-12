@@ -154,7 +154,7 @@ public class HdAssetRegistry implements Disposable {
     }
 
     public TextureRegion getWeaponTexture(WeaponArchetype arch, int variant) {
-        int a = Math.min(15, arch.ordinal());
+        int a = Math.min(14, arch.ordinal());
         int v = ((variant % 8) + 8) % 8;
         return loadCached("weapons/wpn_" + a + "_v" + v + ".png", fallback.weaponIcons.get(arch));
     }
@@ -165,8 +165,7 @@ public class HdAssetRegistry implements Disposable {
             return getWeaponTexture(item.archetype, item.visualVariant);
         }
         int cat = Math.max(0, Math.min(5, item.slot.ordinal() - 2));
-        int maxV = (cat == 1) ? 28 : (cat >= 4 ? 30 : 24);
-        int v = ((item.visualVariant % maxV) + maxV) % maxV;
+        int v = ((item.visualVariant % 16) + 16) % 16;
         return loadCached("gear/gear_" + cat + "_v" + v + ".png", fallback.weaponIcons.get(item.archetype));
     }
 
@@ -177,24 +176,19 @@ public class HdAssetRegistry implements Disposable {
     }
 
     public TextureRegion getEnemyFrame(int enemyKindOrd, int frame) {
-        int e = ((enemyKindOrd % 8) + 8) % 8;
-        int f = ((frame % 8) + 8) % 8;
-        return loadCached("enemies/en_" + e + "_f" + f + ".png", fallback.enemyKnight);
+        return fallback.enemyKnight;
     }
 
     public TextureRegion getBossFrame(int level1To12, int frame) {
-        int b = Math.max(0, Math.min(11, level1To12 - 1));
-        int f = ((frame % 8) + 8) % 8;
-        return loadCached("enemies/boss_" + b + "_f" + f + ".png", fallback.bossSprite);
+        return getBossPortrait(level1To12);
     }
 
     public TextureRegion getTile(int tileIdx) {
-        int t = ((tileIdx % 96) + 96) % 96;
-        return loadCached("tiles/tile_" + t + ".png", fallback.tileFloor);
+        return fallback.tileFloor;
     }
 
     public TextureRegion getUiIcon(int uiIdx) {
-        int u = ((uiIdx % 96) + 96) % 96;
+        int u = ((uiIdx % 32) + 32) % 32;
         return loadCached("ui/ui_" + u + ".png", fallback.blueGem);
     }
 

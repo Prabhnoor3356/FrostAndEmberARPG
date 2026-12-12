@@ -62,7 +62,10 @@ public class SaveData {
     public boolean autoAimAssist = true;
     public boolean hapticFeedback = true;
     public boolean highParticles = true;
+    public boolean realTimeShadows = true;
+    public boolean dynamicLights = true;
     public float cameraZoom = 1.0f;
+    public float cameraPitchDeg = 48.0f;
     public float joystickScale = 1.0f;
     public String serverHost = "127.0.0.1";
     public int serverPort = 7777;
@@ -133,7 +136,8 @@ public class SaveData {
           .append(cameraZoom).append(',').append(joystickScale).append(',')
           .append(clean(serverHost)).append(',').append(serverPort).append(',')
           .append(musicVolume).append(',').append(pMask).append(',')
-          .append(equippedPet == null ? -1 : equippedPet.ordinal()).append('|');
+          .append(equippedPet == null ? -1 : equippedPet.ordinal()).append(',')
+          .append(realTimeShadows).append(',').append(dynamicLights).append(',').append(cameraPitchDeg).append('|');
 
         // Equipped
         boolean firstEq = true;
@@ -235,6 +239,11 @@ public class SaveData {
                 }
                 int eqPet = Integer.parseInt(cfg[15]);
                 d.equippedPet = eqPet >= 0 ? PetType.fromOrdinalSafe(eqPet) : null;
+            }
+            if (cfg.length >= 19) {
+                d.realTimeShadows = Boolean.parseBoolean(cfg[16]);
+                d.dynamicLights = Boolean.parseBoolean(cfg[17]);
+                d.cameraPitchDeg = Math.max(32f, Math.min(68f, Float.parseFloat(cfg[18])));
             }
 
             if (p.length > 16 && !p[16].isEmpty()) {

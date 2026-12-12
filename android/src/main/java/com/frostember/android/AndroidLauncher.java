@@ -50,8 +50,13 @@ public class AndroidLauncher extends AndroidApplication implements FrostEmberGam
             config.useCompass = false;
             config.useGyroscope = false;
             config.useWakelock = true;
-            config.useImmersiveMode = false;
-            config.numSamples = 0;
+            config.useImmersiveMode = true;
+            config.r = 8;
+            config.g = 8;
+            config.b = 8;
+            config.a = 8;
+            config.depth = 16;
+            config.numSamples = 2;
 
             initialize(new FrostEmberGame(this), config);
         } catch (Throwable t) {

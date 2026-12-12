@@ -4,8 +4,9 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.ScreenAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.*;
@@ -16,6 +17,8 @@ import com.frostember.game.assets.ProceduralAudio;
 import com.frostember.game.data.RaceSkillDef;
 import com.frostember.game.entities.CombatFxHelper;
 import com.frostember.game.entities.HeroController;
+import com.frostember.game.graphics3d.Hero3DRig;
+import com.frostember.game.graphics3d.World3DRenderer;
 import com.frostember.game.net.MultiplayerClient;
 import com.frostember.game.ui.UiHelper;
 import com.frostember.game.ui.VirtualControlsHud;
@@ -25,7 +28,9 @@ import com.frostember.shared.net.Protocol;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Online Multiplayer Lobby + Live PvP Arena:
@@ -37,15 +42,13 @@ import java.util.List;
 public class PvPArenaScreen extends ScreenAdapter {
     private static final float TILE = Protocol.TILE_SIZE;
 
-    private static final Color COL_ARENA_WALL = new Color(0x334155FF);
-    private static final Color COL_ARENA_FLOOR = new Color(0x1E293BFF);
-
     private final FrostEmberGame game;
     private final MultiplayerClient client = new MultiplayerClient();
     private final HeroController hero;
     private final CombatFxHelper fx;
-    private final OrthographicCamera worldCam;
-    private final ExtendViewport worldViewport;
+    private final World3DRenderer world3d;
+    private final Map<Integer, Hero3DRig> playerRigs = new HashMap<>();
+    private final Vector2 tmpProj = new Vector2();
 
     private Stage lobbyStage;
     private VirtualControlsHud hud;
@@ -73,8 +76,8 @@ public class PvPArenaScreen extends ScreenAdapter {
         this.game = game;
         this.hero = new HeroController(game.save);
         this.fx = new CombatFxHelper(game);
-        this.worldCam = new OrthographicCamera();
-        this.worldViewport = new ExtendViewport(980f / game.save.cameraZoom, 580f / game.save.cameraZoom, worldCam);
+        this.world3d = new World3DRenderer(game.assets3d);
+        this.world3d.setBiomeAtmosphere(5);
 
         buildLobbyUi();
         buildArenaHud();
@@ -257,8 +260,17 @@ public class PvPArenaScreen extends ScreenAdapter {
                     + "   |   Device IP: " + (game.bridge != null ? game.bridge.getLocalIpHint() : "127.0.0.1")
                 );
             }
-            Gdx.gl.glClearColor(0.05f, 0.08f, 0.14f, 1f);
-            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+            Gdx.gl.glClearColor(0.04f, 0.07f, 0.12f, 1f);
+            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+            Texture bg = game.assets3d != null ? game.assets3d.getBackdrop(7) : null;
+            if (bg != null) {
+                game.batch.setProjectionMatrix(lobbyStage.getCamera().combined);
+                game.batch.begin();
+                game.batch.setColor(0.68f, 0.72f, 0.85f, 0.94f);
+                game.batch.draw(bg, 0f, 0f, lobbyStage.getViewport().getWorldWidth(), lobbyStage.getViewport().getWorldHeight());
+                game.batch.setColor(Color.WHITE);
+                game.batch.end();
+            }
             lobbyStage.act(dt);
             lobbyStage.draw();
             return;
@@ -295,6 +307,15 @@ public class PvPArenaScreen extends ScreenAdapter {
     private void enterArenaWithMap() {
         inArena = true;
         arenaMap = new ArenaMapLayout(client.mapSeed);
+        playerRigs.clear();
+        world3d.setBiomeAtmosphere(5);
+        world3d.buildMapChunks(arenaMap.size, arenaMap.size, 5, (tx, ty) -> {
+            int t = arenaMap.tiles[ty][tx];
+            if (t == ArenaMapLayout.TILE_WALL) return 2;
+            if (t == ArenaMapLayout.TILE_PILLAR) return 3;
+            if (t == ArenaMapLayout.TILE_ICE_PATCH) return 4;
+            return 1;
+        });
         arenaWeaponOverride = null;
         arenaWeaponVariant = 0;
         arenaWeaponTitle = null;
@@ -446,59 +467,24 @@ public class PvPArenaScreen extends ScreenAdapter {
                 client.dropCountdown, wpnLabel, client.pingMs)
         );
 
-        worldCam.position.set(hero.x, hero.y, 0f);
-        worldCam.update();
+        world3d.updateCamera25D(hero.x, hero.y, game.save.cameraZoom, game.save.cameraPitchDeg, 0f, 0f);
     }
 
     private WeaponArchetype getActiveArenaWeapon() {
         return arenaWeaponOverride != null ? arenaWeaponOverride : hero.getActiveWeapon(game.save);
     }
 
+    private Hero3DRig getOrCreatePlayerRig(MultiplayerClient.RemotePlayer rp) {
+        Hero3DRig rig = playerRigs.get(rp.id);
+        if (rig == null) {
+            rig = new Hero3DRig(game.assets3d);
+            playerRigs.put(rp.id, rig);
+        }
+        return rig;
+    }
+
     private void renderArenaWorld() {
-        SpriteBatch batch = game.batch;
-        batch.setProjectionMatrix(worldCam.combined);
-        batch.begin();
-
-        for (int ty = 0; ty < arenaMap.size; ty++) {
-            for (int tx = 0; tx < arenaMap.size; tx++) {
-                int t = arenaMap.tiles[ty][tx];
-                float wx = tx * TILE, wy = ty * TILE;
-                if (t == ArenaMapLayout.TILE_WALL) {
-                    batch.setColor(COL_ARENA_WALL);
-                    batch.draw(game.hdAssets.getTile(40), wx, wy, TILE, TILE);
-                } else {
-                    batch.setColor(COL_ARENA_FLOOR);
-                    batch.draw(game.hdAssets.getTile(36 + ((tx + ty) % 3)), wx, wy, TILE, TILE);
-                    batch.setColor(Color.WHITE);
-                    if (t == ArenaMapLayout.TILE_PILLAR) batch.draw(game.sprites.tilePillar, wx, wy, TILE, TILE);
-                    else if (t == ArenaMapLayout.TILE_ICE_PATCH) batch.draw(game.sprites.tileIce, wx, wy, TILE, TILE);
-                    else if (t == ArenaMapLayout.TILE_LAVA_CRACK) batch.draw(game.sprites.tileLava, wx, wy, TILE, TILE);
-                    else if (t == ArenaMapLayout.TILE_SPEED_RUNE) batch.draw(game.sprites.tileSpeed, wx, wy, TILE, TILE);
-                    else if (t == ArenaMapLayout.TILE_HEAL_PAD) batch.draw(game.sprites.tileHeal, wx, wy, TILE, TILE);
-                }
-            }
-        }
-
-        // Next drop landing beacon when <= 8s left
-        if (client.dropCountdown <= 8f) {
-            batch.setColor(0.98f, 0.80f, 0.15f, 0.35f + 0.25f * (float) Math.sin(animTime * 8f));
-            batch.draw(game.sprites.circleGlow, client.nextDropX - 42f, client.nextDropY - 42f, 84f, 84f);
-        }
-
-        // Active 30s weapon/shield drops
-        for (MultiplayerClient.RemoteDrop d : client.drops.values()) {
-            float bob = (float) Math.sin(animTime * 5f + d.dropId) * 5f;
-            Color rc = new Color(d.item.rarity.colorRgba);
-            rc.a = 0.55f;
-            batch.setColor(rc);
-            batch.draw(game.sprites.circleGlow, d.x - 32f, d.y - 32f, 64f, 64f);
-            batch.setColor(Color.WHITE);
-            batch.draw(game.hdAssets.getGearTexture(d.item), d.x - 20f, d.y - 20f + bob, 40f, 40f);
-            game.ui.fontSmall.setColor(new Color(d.item.rarity.colorRgba));
-            game.ui.fontSmall.draw(batch, d.item.rarity.label + " " + d.item.name, d.x - 64f, d.y + 38f);
-        }
-
-        // Draw all combatants (UHD animated)
+        // Prepare all combatants' 3D articulated poses
         for (MultiplayerClient.RemotePlayer rp : client.players.values()) {
             if (rp.hp <= 0f) continue;
             boolean isSelf = rp.id == client.localPlayerId;
@@ -511,22 +497,107 @@ public class PvPArenaScreen extends ScreenAdapter {
             WeaponArchetype wpn = isSelf ? getActiveArenaWeapon() : rp.weaponArch;
             int wVar = isSelf ? arenaWeaponVariant : rp.weaponRarity.ordinal();
             boolean mv = isSelf && (Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f);
-            boolean atk = isSelf && hero.attackAnimTimer > 0f;
+            float atkT = isSelf ? hero.attackAnimTimer : 0f;
 
-            CombatFxHelper.drawHeroSpriteHd(
-                batch, game, rx, ry, aim, rp.race, wpn, wVar, mv, atk, blk, dash, fly, rp.hitFlashTimer, animTime
+            Hero3DRig rig = getOrCreatePlayerRig(rp);
+            rig.syncEquipment(
+                rp.race, 1, wpn, wVar,
+                isSelf ? arenaWeaponRarity : rp.weaponRarity,
+                isSelf ? game.save.equipped.get(GearSlot.SHIELD) : null
             );
-
-            // Overhead Name & HP
-            game.ui.fontSmall.setColor(isSelf ? new Color(0x4ADE80FF) : Color.WHITE);
-            game.ui.fontSmall.draw(batch, rp.name + " [" + rp.kills + "]", rx - 38f, ry + 48f);
-            batch.setColor(0.1f, 0.1f, 0.15f, 0.85f);
-            batch.draw(game.sprites.whitePixel, rx - 24f, ry + 26f, 48f, 5f);
-            batch.setColor(isSelf ? new Color(0x4ADE80FF) : new Color(0xFB7185FF));
-            batch.draw(game.sprites.whitePixel, rx - 24f, ry + 26f, 48f * Math.max(0f, rp.hp / Math.max(1f, rp.maxHp)), 5f);
+            rig.updatePose(
+                rx, ry, aim, 1.0f, mv, atkT, hero.comboStep,
+                blk, dash, fly, rp.hitFlashTimer, animTime
+            );
         }
 
-        fx.renderWorldVfx(batch);
+        world3d.configureFrameLights(
+            game.save.realTimeShadows, game.save.dynamicLights,
+            hero.x, hero.y, getActiveArenaWeapon().defaultElement, animTime
+        );
+        for (MultiplayerClient.RemoteDrop d : client.drops.values()) {
+            world3d.pushPointLight(d.x, d.y, 2.2f, 0.98f, 0.78f, 0.22f, 26f);
+        }
+
+        // 1. Shadow Pass
+        if (world3d.beginShadowPass()) {
+            world3d.renderVisibleChunks(world3d.shadowBatch, hero.x, hero.y, true);
+            for (MultiplayerClient.RemotePlayer rp : client.players.values()) {
+                if (rp.hp > 0f) {
+                    Hero3DRig rig = playerRigs.get(rp.id);
+                    if (rig != null) rig.render(world3d.shadowBatch, world3d.env);
+                }
+            }
+            world3d.endShadowPass();
+        }
+
+        Color clr = world3d.getClearColor();
+        Gdx.gl.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
+        Gdx.gl.glClearColor(clr.r, clr.g, clr.b, 1f);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+
+        // 2. 1440p Colosseum Sky Backdrop
+        hud.stage.getViewport().apply();
+        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+        SpriteBatch batch = game.batch;
+        batch.setProjectionMatrix(hud.stage.getCamera().combined);
+        batch.begin();
+        Texture bg = game.assets3d.getBackdrop(7);
+        if (bg != null) {
+            batch.setColor(0.66f, 0.72f, 0.86f, 1f);
+            batch.draw(bg, 0f, 0f, hud.stage.getViewport().getWorldWidth(), hud.stage.getViewport().getWorldHeight());
+            batch.setColor(Color.WHITE);
+        }
+        batch.end();
+
+        // 3. Full 3D PvP Arena + 30s Random Drops + 3D Combatants + VFX
+        Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
+        world3d.modelBatch.begin(world3d.cam);
+        world3d.renderVisibleChunks(world3d.modelBatch, hero.x, hero.y, false);
+        for (MultiplayerClient.RemoteDrop d : client.drops.values()) {
+            world3d.renderFloorLoot3D(d.x, d.y, d.item, 0, animTime + d.dropId, animTime);
+        }
+        for (MultiplayerClient.RemotePlayer rp : client.players.values()) {
+            if (rp.hp > 0f) {
+                Hero3DRig rig = playerRigs.get(rp.id);
+                if (rig != null) rig.render(world3d.modelBatch, world3d.env);
+            }
+        }
+        world3d.render3DVfx(fx.telegraphs, fx.projectiles, animTime);
+        world3d.modelBatch.end();
+        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+
+        // 4. 1440p Projected Overhead Player Nameplates, Drop Rarity Tags, and Combat Numbers
+        batch.setProjectionMatrix(hud.stage.getCamera().combined);
+        batch.begin();
+        for (MultiplayerClient.RemoteDrop d : client.drops.values()) {
+            world3d.projectToStage(d.x, 3.0f, d.y, hud.stage, tmpProj);
+            if (tmpProj.x < -200f) continue;
+            String lbl = d.item.rarity.label + " " + d.item.name;
+            game.ui.fontSmall.setColor(new Color(d.item.rarity.colorRgba));
+            game.ui.fontSmall.draw(batch, lbl, tmpProj.x - lbl.length() * 4.2f, tmpProj.y);
+        }
+        for (MultiplayerClient.RemotePlayer rp : client.players.values()) {
+            if (rp.hp <= 0f) continue;
+            boolean isSelf = rp.id == client.localPlayerId;
+            float rx = isSelf ? hero.x : rp.x;
+            float ry = isSelf ? hero.y : rp.y;
+            world3d.projectToStage(rx, 4.1f, ry, hud.stage, tmpProj);
+            if (tmpProj.x < -200f) continue;
+
+            float hpW = 64f;
+            float hpPct = Math.max(0f, rp.hp / Math.max(1f, rp.maxHp));
+            batch.setColor(0.08f, 0.08f, 0.14f, 0.88f);
+            batch.draw(game.sprites.whitePixel, tmpProj.x - hpW * 0.5f - 1f, tmpProj.y - 1f, hpW + 2f, 7f);
+            batch.setColor(isSelf ? new Color(0x4ADE80FF) : new Color(0xFB7185FF));
+            batch.draw(game.sprites.whitePixel, tmpProj.x - hpW * 0.5f, tmpProj.y, hpW * hpPct, 5f);
+
+            String tag = rp.name + " [" + rp.kills + "]";
+            game.ui.fontSmall.setColor(isSelf ? new Color(0x4ADE80FF) : Color.WHITE);
+            game.ui.fontSmall.draw(batch, tag, tmpProj.x - tag.length() * 4.2f, tmpProj.y + 24f);
+        }
+        fx.renderProjectedVfxAndTexts(batch, hud.stage, world3d, game.save.cameraZoom);
         batch.end();
     }
 
@@ -595,15 +666,18 @@ public class PvPArenaScreen extends ScreenAdapter {
 
     @Override
     public void resize(int w, int h) {
-        worldViewport.update(w, h);
+        world3d.resize(w, h);
         lobbyStage.getViewport().update(w, h, true);
         hud.resize(w, h);
     }
 
     @Override
     public void dispose() {
+        playerRigs.clear();
         client.disconnect();
         lobbyStage.dispose();
         hud.dispose();
+        world3d.dispose();
+        game.assets3d.clearTextureCache();
     }
 }

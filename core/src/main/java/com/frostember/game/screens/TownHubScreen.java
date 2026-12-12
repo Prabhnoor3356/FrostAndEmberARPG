@@ -4,24 +4,29 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.ScreenAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.ui.*;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.frostember.game.FrostEmberGame;
 import com.frostember.game.assets.ProceduralAudio;
 import com.frostember.game.data.StoryCampaignData;
 import com.frostember.game.entities.CombatFxHelper;
 import com.frostember.game.entities.GameEntities;
 import com.frostember.game.entities.HeroController;
+import com.frostember.game.graphics3d.EnemyBoss3DRig;
+import com.frostember.game.graphics3d.Hero3DRig;
+import com.frostember.game.graphics3d.World3DRenderer;
 import com.frostember.game.ui.HeroInspectModal;
 import com.frostember.game.ui.UiHelper;
 import com.frostember.game.ui.VirtualControlsHud;
 import com.frostember.shared.model.ElementType;
 import com.frostember.shared.model.GearItem;
+import com.frostember.shared.model.GearSlot;
 import com.frostember.shared.model.RaceType;
+import com.frostember.shared.model.WeaponArchetype;
 import com.frostember.shared.net.Protocol;
 
 import java.util.Collections;
@@ -35,17 +40,16 @@ public class TownHubScreen extends ScreenAdapter {
     private static final int HUB_TILES = 22;
     private static final float TILE = Protocol.TILE_SIZE;
 
-    private static final Color COL_HUB_WALL = new Color(0x3B4E68FF);
-    private static final Color COL_HUB_FLOOR = new Color(0x23344BFF);
-
     private final FrostEmberGame game;
-    private final OrthographicCamera worldCam;
-    private final ExtendViewport worldViewport;
+    private final World3DRenderer world3d;
+    private final Hero3DRig heroRig;
+    private final EnemyBoss3DRig dummyRig;
     private final HeroController hero;
     private final CombatFxHelper fx;
     private final VirtualControlsHud hud;
     private final HeroInspectModal inspectModal;
     private final List<GameEntities.EnemyEntity> dummyList;
+    private final Vector2 tmpProj = new Vector2();
 
     private float animTime = 0f;
     private Window storyPortalModal;
@@ -59,8 +63,15 @@ public class TownHubScreen extends ScreenAdapter {
 
     public TownHubScreen(FrostEmberGame game) {
         this.game = game;
-        this.worldCam = new OrthographicCamera();
-        this.worldViewport = new ExtendViewport(920f / game.save.cameraZoom, 540f / game.save.cameraZoom, worldCam);
+        this.world3d = new World3DRenderer(game.assets3d);
+        this.world3d.setBiomeAtmosphere(4);
+        this.world3d.buildMapChunks(HUB_TILES, HUB_TILES, 4, (tx, ty) -> {
+            if (tx == 0 || ty == 0 || tx == HUB_TILES - 1 || ty == HUB_TILES - 1) return 2;
+            if ((tx == 4 || tx == HUB_TILES - 5) && (ty == 4 || ty == HUB_TILES - 5)) return 3;
+            return 1;
+        });
+        this.heroRig = new Hero3DRig(game.assets3d);
+        this.dummyRig = EnemyBoss3DRig.createEnemy(game.assets3d, 2);
         this.hero = new HeroController(game.save);
         this.hero.x = 11f * TILE;
         this.hero.y = 10f * TILE;
@@ -298,72 +309,92 @@ public class TownHubScreen extends ScreenAdapter {
             hud.setInteractPrompt(null);
         }
 
-        worldCam.position.set(hero.x, hero.y, 0f);
-        worldCam.update();
+        world3d.updateCamera25D(hero.x, hero.y, game.save.cameraZoom, game.save.cameraPitchDeg, 0f, 0f);
 
-        Gdx.gl.glClearColor(0.06f, 0.10f, 0.16f, 1f);
-        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
-
-        SpriteBatch batch = game.batch;
-        batch.setProjectionMatrix(worldCam.combined);
-        batch.begin();
-
-        for (int ty = 0; ty < HUB_TILES; ty++) {
-            for (int tx = 0; tx < HUB_TILES; tx++) {
-                boolean border = tx == 0 || ty == 0 || tx == HUB_TILES - 1 || ty == HUB_TILES - 1;
-                batch.setColor(border ? COL_HUB_WALL : COL_HUB_FLOOR);
-                batch.draw(game.hdAssets.getTile(border ? 8 : ((tx + ty) % 3)), tx * TILE, ty * TILE, TILE, TILE);
-            }
-        }
-        batch.setColor(Color.WHITE);
-
-        // Draw Hub Stations
-        drawStation(forgeX, forgeY, game.sprites.shrineHeal, "FORGE (GEAR)", 0xF59E0BFF);
-        drawStation(altarX, altarY, game.sprites.shrineFrost, "RUNE ALTAR", 0xC084FCFF);
-        drawStation(shopX, shopY, game.sprites.chestClosed, "GEM SHOP", 0x38BDF8FF);
-        batch.setColor(0.22f, 0.80f, 1f, 0.45f);
-        batch.draw(game.sprites.circleGlow, portalX - 55f, portalY - 55f, 110f, 110f);
-        batch.setColor(Color.WHITE);
-        batch.draw(game.sprites.portalTex, portalX - 36f, portalY - 36f, 72f, 72f);
-        game.ui.fontSmall.setColor(new Color(0x38BDF8FF));
-        game.ui.fontSmall.draw(batch, "STORY PORTAL (12 LVLS)", portalX - 88f, portalY + 52f);
-
-        // Training Dummy (UHD)
-        GameEntities.EnemyEntity dummy = dummyList.get(0);
-        batch.setColor(dummy.hitFlashTimer > 0f ? Color.RED : (dummy.chillTimer > 0f ? Color.CYAN : Color.WHITE));
-        batch.draw(game.hdAssets.getEnemyFrame(2, ((int)(animTime * 8f)) % 8), dummy.x - 26f, dummy.y - 24f, 52f, 52f);
-        game.ui.fontSmall.setColor(Color.LIGHT_GRAY);
-        game.ui.fontSmall.draw(batch, "TRAINING DUMMY", dummy.x - 56f, dummy.y + 34f);
-
-        // Hero + Companion Pet (UHD)
         GearItem wpnItem = hero.getActiveWeaponItem(game.save);
-        boolean moving = Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f;
-        CombatFxHelper.drawHeroSpriteHd(
-            batch, game, hero.x, hero.y, hero.aimAngle,
-            game.save.selectedRace, hero.getActiveWeapon(game.save),
-            wpnItem != null ? wpnItem.visualVariant : 0,
-            moving, hero.attackAnimTimer > 0f,
-            hero.blocking, hero.dashTimer > 0f,
-            hero.stats.canFly || game.save.selectedRace == RaceType.ANGEL,
-            hero.hitFlashTimer, animTime
+        WeaponArchetype wArch = hero.getActiveWeapon(game.save);
+        int wVar = wpnItem != null ? wpnItem.visualVariant : 0;
+        int armorTier = game.save.getEquippedPower() >= 480 ? 2 : (game.save.getEquippedPower() >= 240 ? 1 : 0);
+        heroRig.syncEquipment(
+            game.save.selectedRace, armorTier, wArch, wVar,
+            wpnItem != null ? wpnItem.rarity : null,
+            game.save.equipped.get(GearSlot.SHIELD)
         );
-        CombatFxHelper.drawPetCompanion(batch, game, hero, game.save, animTime);
+        boolean moving = Math.abs(hud.moveX) > 0.1f || Math.abs(hud.moveY) > 0.1f;
+        boolean flying = hero.stats.canFly || game.save.selectedRace == RaceType.ANGEL;
+        heroRig.updatePose(
+            hero.x, hero.y, hero.aimAngle, 1.0f,
+            moving, hero.attackAnimTimer, hero.comboStep,
+            hero.blocking, hero.dashTimer > 0f, flying, hero.hitFlashTimer, animTime
+        );
 
-        fx.renderWorldVfx(batch);
+        world3d.configureFrameLights(
+            game.save.realTimeShadows, game.save.dynamicLights,
+            hero.x, hero.y, wArch.defaultElement, animTime
+        );
+
+        if (world3d.beginShadowPass()) {
+            world3d.renderVisibleChunks(world3d.shadowBatch, hero.x, hero.y, true);
+            heroRig.render(world3d.shadowBatch, world3d.env);
+            dummyRig.updateAndRender(world3d.shadowBatch, world3d.env, dummyList.get(0), hero.x, hero.y, animTime);
+            world3d.endShadowPass();
+        }
+
+        Color clr = world3d.getClearColor();
+        Gdx.gl.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
+        Gdx.gl.glClearColor(clr.r, clr.g, clr.b, 1f);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+
+        // 1440p sky backdrop behind 3D sanctuary walls
+        hud.stage.getViewport().apply();
+        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+        SpriteBatch batch = game.batch;
+        batch.setProjectionMatrix(hud.stage.getCamera().combined);
+        batch.begin();
+        Texture bg = game.assets3d.getBackdrop(1);
+        if (bg != null) {
+            batch.setColor(0.70f, 0.78f, 0.92f, 1f);
+            batch.draw(bg, 0f, 0f, hud.stage.getViewport().getWorldWidth(), hud.stage.getViewport().getWorldHeight());
+            batch.setColor(Color.WHITE);
+        }
+        batch.end();
+
+        // 3D World Render Pass
+        Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
+        world3d.modelBatch.begin(world3d.cam);
+        world3d.renderVisibleChunks(world3d.modelBatch, hero.x, hero.y, false);
+        world3d.renderHubStation("FORGE", forgeX, forgeY, animTime);
+        world3d.renderHubStation("ALTAR", altarX, altarY, animTime);
+        world3d.renderHubStation("SHOP", shopX, shopY, animTime);
+        world3d.renderHubStation("PORTAL", portalX, portalY, animTime);
+        dummyRig.updateAndRender(world3d.modelBatch, world3d.env, dummyList.get(0), hero.x, hero.y, animTime);
+        heroRig.render(world3d.modelBatch, world3d.env);
+        world3d.renderPet3D(game.save.equippedPet, hero.petX, hero.petY, (float) Math.toDegrees(hero.aimAngle), animTime);
+        world3d.render3DVfx(fx.telegraphs, fx.projectiles, animTime);
+        world3d.modelBatch.end();
+        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+
+        // 1440p Projected Station Titles & Combat VFX
+        batch.setProjectionMatrix(hud.stage.getCamera().combined);
+        batch.begin();
+        drawStationTag(batch, forgeX, forgeY, "FORGE (GEAR)", 0xF59E0BFF);
+        drawStationTag(batch, altarX, altarY, "RUNE ALTAR", 0xC084FCFF);
+        drawStationTag(batch, shopX, shopY, "GEM SHOP", 0x38BDF8FF);
+        drawStationTag(batch, portalX, portalY, "STORY PORTAL (12 LVLS)", 0x38BDF8FF);
+        GameEntities.EnemyEntity dummy = dummyList.get(0);
+        drawStationTag(batch, dummy.x, dummy.y, "TRAINING DUMMY", 0xCBD5E1FF);
+        fx.renderProjectedVfxAndTexts(batch, hud.stage, world3d, game.save.cameraZoom);
         batch.end();
 
         hud.render();
     }
 
-    private void drawStation(float x, float y, com.badlogic.gdx.graphics.g2d.TextureRegion tex, String title, int colorRgba) {
-        Color c = new Color(colorRgba);
-        c.a = 0.28f;
-        game.batch.setColor(c);
-        game.batch.draw(game.sprites.circleGlow, x - 44f, y - 44f, 88f, 88f);
-        game.batch.setColor(Color.WHITE);
-        game.batch.draw(tex, x - 24f, y - 24f, 48f, 48f);
+    private void drawStationTag(SpriteBatch batch, float x, float y, String title, int colorRgba) {
+        world3d.projectToStage(x, 4.4f, y, hud.stage, tmpProj);
+        if (tmpProj.x < -300f) return;
         game.ui.fontSmall.setColor(new Color(colorRgba));
-        game.ui.fontSmall.draw(game.batch, title, x - 48f, y + 38f);
+        game.ui.fontSmall.draw(batch, title, tmpProj.x - title.length() * 4.5f, tmpProj.y);
     }
 
     private static float dist(float x1, float y1, float x2, float y2) {
@@ -372,12 +403,14 @@ public class TownHubScreen extends ScreenAdapter {
 
     @Override
     public void resize(int w, int h) {
-        worldViewport.update(w, h);
+        world3d.resize(w, h);
         hud.resize(w, h);
     }
 
     @Override
     public void dispose() {
         hud.dispose();
+        world3d.dispose();
+        game.assets3d.clearTextureCache();
     }
 }

@@ -1,19 +1,27 @@
+import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable;
 import com.frostember.game.data.RaceSkillDef;
 import com.frostember.game.data.StoryCampaignData;
+import com.frostember.game.graphics3d.F3dModelLoader;
 import com.frostember.game.world.DungeonMap;
 import com.frostember.shared.model.*;
 import com.frostember.shared.net.ArenaServer;
 import com.frostember.shared.net.Protocol;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.List;
 import java.util.Random;
+import java.util.stream.Collectors;
 
 /**
  * End-to-end verification suite covering:
@@ -68,6 +76,9 @@ public class VerifyCoreAndMultiplayer {
         save.equippedPet = PetType.FROST_WISP;
         GearGenerator.populateStarterLoadout(save);
         save.equipped.get(GearSlot.WEAPON).enchant = EnchantType.HELLFIRE;
+        save.realTimeShadows = false;
+        save.dynamicLights = true;
+        save.cameraPitchDeg = 54f;
         assertTrue(save.equipped.size() == 8, "Expected all 8 gear slots populated");
         Random rng = new Random(77);
         for (int i = 0; i < 40; i++) {
@@ -80,6 +91,7 @@ public class VerifyCoreAndMultiplayer {
         assertTrue(restored.hybridRune == RaceType.MAGE, "SaveData roundtrip lost hybrid rune");
         assertTrue(restored.equippedPet == PetType.FROST_WISP, "SaveData roundtrip lost pet");
         assertTrue(restored.equipped.get(GearSlot.WEAPON).enchant == EnchantType.HELLFIRE, "SaveData roundtrip lost enchant");
+        assertTrue(!restored.realTimeShadows && restored.dynamicLights && Math.abs(restored.cameraPitchDeg - 54f) < 0.01f, "SaveData 3D settings lost");
 
         // 3. Verify 12 Story Levels & Dungeon Connectivity
         assertTrue(StoryCampaignData.getLevelCount() == 12, "Expected 12 story levels");
@@ -157,6 +169,50 @@ public class VerifyCoreAndMultiplayer {
         testSkin.add("panel-frost", npd, Drawable.class);
         assertTrue(testSkin.getDrawable("panel-dark") != null, "Skin getDrawable(panel-dark) failed");
         assertTrue(testSkin.getDrawable("panel-frost") != null, "Skin getDrawable(panel-frost) failed");
+
+        // 6. Verify all .f3d 3D models, vertex bounds, texture links, and 1440p fonts/backdrops/portraits
+        File assetsDir = new File("android/assets");
+        if (assetsDir.isDirectory()) {
+            Path modelsRoot = Paths.get("android/assets/models");
+            List<Path> f3ds = Files.walk(modelsRoot)
+                .filter(p -> p.toString().endsWith(".f3d"))
+                .collect(Collectors.toList());
+            assertTrue(f3ds.size() >= 60, "Expected >= 60 sculpted .f3d 3D models, found " + f3ds.size());
+            for (Path p : f3ds) {
+                byte[] data = Files.readAllBytes(p);
+                F3dModelLoader.ParsedModel pm = F3dModelLoader.parseBytes(p.getFileName().toString(), data);
+                assertTrue(pm.data.meshes.size > 0, "Empty meshes in " + p);
+                assertTrue(pm.data.nodes.size > 0, "Empty nodes in " + p);
+                for (ModelMesh mm : pm.data.meshes) {
+                    int vCount = mm.vertices.length / 12;
+                    assertTrue(vCount > 0 && vCount <= 22000, "Bad vertex count " + vCount + " in " + p);
+                    short[] idx = mm.parts[0].indices;
+                    for (short s : idx) {
+                        int u = s & 0xFFFF;
+                        assertTrue(u < vCount, "Index out of bounds in " + p);
+                    }
+                }
+                for (F3dModelLoader.MatTexSpec sp : pm.texSpecs) {
+                    if (!sp.diffusePath.isEmpty()) assertTrue(new File(assetsDir, sp.diffusePath).isFile(), "Missing diffuse " + sp.diffusePath);
+                    if (!sp.specularPath.isEmpty()) assertTrue(new File(assetsDir, sp.specularPath).isFile(), "Missing spec " + sp.specularPath);
+                    if (!sp.emissivePath.isEmpty()) assertTrue(new File(assetsDir, sp.emissivePath).isFile(), "Missing emis " + sp.emissivePath);
+                }
+            }
+            for (String fn : new String[]{"ui_small.fnt", "ui_small.png", "ui_med.fnt", "ui_med.png", "ui_large.fnt", "ui_large.png"}) {
+                assertTrue(new File("android/assets/fonts/" + fn).isFile(), "Missing font " + fn);
+            }
+            for (int i = 0; i < 10; i++) {
+                assertTrue(new File("android/assets/backdrops/bg_" + i + ".png").isFile(), "Missing backdrop " + i);
+            }
+            for (int r = 0; r < 6; r++) {
+                assertTrue(new File("android/assets/portraits/race_" + r + ".png").isFile(), "Missing race portrait " + r);
+                assertTrue(new File("android/assets/portraits/pet_" + r + ".png").isFile(), "Missing pet portrait " + r);
+            }
+            for (int b = 0; b < 12; b++) {
+                assertTrue(new File("android/assets/portraits/boss_" + b + ".png").isFile(), "Missing boss portrait " + b);
+            }
+            System.out.println("Verified " + f3ds.size() + " 3D .f3d models + all linked PBR textures + 1440p fonts/backdrops!");
+        }
 
         System.out.println("ALL VERIFICATION CHECKS PASSED!");
     }

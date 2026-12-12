@@ -2,7 +2,9 @@ package com.frostember.game.screens;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.ScreenAdapter;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -135,7 +137,22 @@ public class SettingsScreen extends ScreenAdapter {
         });
         right.add(cbFps).colspan(2).left().padBottom(8f).row();
 
+        CheckBox cbShadows = new CheckBox(" Real-Time 3D Shadow Maps", skin);
+        cbShadows.setChecked(s.realTimeShadows);
+        cbShadows.addListener(new ChangeListener() {
+            @Override public void changed(ChangeEvent e, Actor a) { s.realTimeShadows = cbShadows.isChecked(); }
+        });
+        right.add(cbShadows).colspan(2).left().padBottom(6f).row();
+
+        CheckBox cbDynLights = new CheckBox(" Dynamic Spell & Torch Lights", skin);
+        cbDynLights.setChecked(s.dynamicLights);
+        cbDynLights.addListener(new ChangeListener() {
+            @Override public void changed(ChangeEvent e, Actor a) { s.dynamicLights = cbDynLights.isChecked(); }
+        });
+        right.add(cbDynLights).colspan(2).left().padBottom(8f).row();
+
         addSliderRow(right, "Camera Zoom", 0.75f, 1.35f, 0.05f, s.cameraZoom, v -> s.cameraZoom = v);
+        addSliderRow(right, "2.5D Camera Tilt", 34f, 64f, 2f, s.cameraPitchDeg, v -> s.cameraPitchDeg = v);
 
         TextField tfName = new TextField(s.playerName, skin);
         TextField tfHost = new TextField(s.serverHost, skin);
@@ -207,8 +224,17 @@ public class SettingsScreen extends ScreenAdapter {
 
     @Override
     public void render(float delta) {
-        Gdx.gl.glClearColor(0.05f, 0.08f, 0.14f, 1f);
-        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        Gdx.gl.glClearColor(0.04f, 0.07f, 0.13f, 1f);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+        Texture bg = game.assets3d != null ? game.assets3d.getBackdrop(9) : null;
+        if (bg != null) {
+            game.batch.setProjectionMatrix(stage.getCamera().combined);
+            game.batch.begin();
+            game.batch.setColor(0.65f, 0.72f, 0.85f, 0.92f);
+            game.batch.draw(bg, 0f, 0f, stage.getViewport().getWorldWidth(), stage.getViewport().getWorldHeight());
+            game.batch.setColor(Color.WHITE);
+            game.batch.end();
+        }
         stage.act(delta);
         stage.draw();
     }

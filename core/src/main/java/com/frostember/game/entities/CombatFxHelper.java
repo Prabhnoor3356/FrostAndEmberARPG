@@ -1,12 +1,16 @@
 package com.frostember.game.entities;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.frostember.game.FrostEmberGame;
 import com.frostember.game.assets.ProceduralAudio;
 import com.frostember.game.data.RaceSkillDef;
+import com.frostember.game.graphics3d.World3DRenderer;
 import com.frostember.shared.model.*;
 
 import java.util.ArrayList;
@@ -54,6 +58,7 @@ public class CombatFxHelper {
 
     private final FrostEmberGame game;
     private final Random rng = new Random();
+    private final Vector2 tmpProj = new Vector2();
 
     public final List<GameEntities.ProjectileEntity> projectiles = new ArrayList<>();
     public final List<GameEntities.SlashArcVfx> slashes = new ArrayList<>();
@@ -571,6 +576,58 @@ public class CombatFxHelper {
             f.setColor(c);
             f.getData().setScale(prevScaleX * t.scale, prevScaleY * t.scale);
             f.draw(batch, t.text, t.x - 16f, t.y);
+        }
+        f.getData().setScale(prevScaleX, prevScaleY);
+        f.setColor(Color.WHITE);
+        batch.setColor(Color.WHITE);
+    }
+
+    public void renderProjectedVfxAndTexts(
+        SpriteBatch batch, Stage uiStage, World3DRenderer world3d, float camZoom
+    ) {
+        Vector2 p2 = tmpProj;
+        float zScale = Math.max(0.75f, Math.min(1.65f, camZoom)) * 1.35f;
+
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+        for (UhdAnimVfx v : hdVfx) {
+            world3d.projectToStage(v.x, 1.4f, v.y, uiStage, p2);
+            if (p2.x < -400f) continue;
+            int frame = Math.min(7, (int) ((v.elapsed / Math.max(0.01f, v.duration)) * 8f));
+            TextureRegion reg = game.hdAssets.getVfxFrame(v.fxId, frame);
+            Color c = new Color(v.tintRgba);
+            c.a = 0.88f;
+            batch.setColor(c);
+            float sz = v.size * zScale;
+            batch.draw(
+                reg,
+                p2.x - sz * 0.5f, p2.y - sz * 0.5f,
+                sz * 0.5f, sz * 0.5f,
+                sz, sz, 1f, 1f, v.angleDeg
+            );
+        }
+
+        for (GameEntities.ParticleFx p : particles) {
+            world3d.projectToStage(p.x, 1.25f, p.y, uiStage, p2);
+            if (p2.x < -200f) continue;
+            Color c = new Color(p.colorRgba);
+            c.a *= Math.max(0f, p.life / p.maxLife);
+            batch.setColor(c);
+            float sz = p.size * 2.1f * zScale;
+            batch.draw(game.sprites.circleGlow, p2.x - sz * 0.5f, p2.y - sz * 0.5f, sz, sz);
+        }
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+
+        BitmapFont f = game.ui.fontMed;
+        float prevScaleX = f.getData().scaleX;
+        float prevScaleY = f.getData().scaleY;
+        for (GameEntities.FloatingText t : texts) {
+            world3d.projectToStage(t.x, 3.6f, t.y, uiStage, p2);
+            if (p2.x < -200f) continue;
+            Color c = new Color(t.colorRgba);
+            c.a = Math.min(1f, t.life / t.maxLife * 1.4f);
+            f.setColor(c);
+            f.getData().setScale(prevScaleX * t.scale * 0.88f, prevScaleY * t.scale * 0.88f);
+            f.draw(batch, t.text, p2.x - 24f, p2.y + (t.maxLife - t.life) * 28f);
         }
         f.getData().setScale(prevScaleX, prevScaleY);
         f.setColor(Color.WHITE);
